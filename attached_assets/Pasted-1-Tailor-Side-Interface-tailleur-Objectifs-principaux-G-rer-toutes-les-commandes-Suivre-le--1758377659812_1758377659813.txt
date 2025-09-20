@@ -1,0 +1,93 @@
+1️⃣ Tailor Side (Interface tailleur)
+Objectifs principaux :
+
+Gérer toutes les commandes.
+
+Suivre le planning et les délais.
+
+Recevoir les mesures et informations automatiquement via IA.
+
+Communiquer facilement avec les clients.
+
+Fonctionnalités clés :
+
+Dashboard / Accueil
+
+Liste des commandes en cours, urgentes et complétées.
+
+Indicateur visuel du planning et des créneaux disponibles.
+
+Raccourcis : Nouvelle commande, Calendrier, Statistiques.
+
+Nouvelle commande
+
+Voir les commandes envoyées par le client.
+
+Option pour entrer manuellement une commande vocale/photo/vidéo.
+
+IA extrait les mesures et informations automatiquement.
+
+Bouton pour valider et confirmer la commande.
+
+Détails commande
+
+Mesures extraites, modèle, tissu, date de livraison.
+
+Historique des communications avec le client (SMS, WhatsApp, audio).
+
+Planning intelligent
+
+IA propose automatiquement la date de livraison réaliste.
+
+Liste d’attente gérée automatiquement.
+
+Rapports et analytics
+
+Commandes mensuelles, temps moyen de livraison, modèles les plus populaires.
+
+2️⃣ Client Side (Interface client)
+Objectifs principaux :
+
+Passer une commande facilement, même sans savoir lire ou écrire.
+
+Suivre la commande et recevoir des confirmations.
+
+Recevoir des rappels et notifications vocales ou texte.
+
+Fonctionnalités clés :
+
+Nouvelle commande
+
+Option vocale en Wolof → le client dicte sa commande.
+
+Option photo/vidéo → IA mesure automatiquement le corps.
+
+Bouton pour valider les informations extraites par l’IA.
+
+Suivi commande
+
+Voir l’état actuel : “En cours”, “Prête bientôt”, “Livrée”.
+
+Recevoir notifications vocales et/ou texte.
+
+Communication
+
+Chat vocal ou texte avec le tailleur pour clarifications.
+
+Rappel automatique par l’IA si des informations manquent.
+
+Historique / Profil
+
+Liste de toutes les commandes passées.
+
+Option pour répéter une commande similaire facilement.
+
+3️⃣ Points importants pour la séparation
+
+Chaque côté a son dashboard spécifique, adapté à l’utilisateur.
+
+Les interactions client → tailleur passent par l’IA : transcription, mesure, date, confirmation.
+
+Le design doit rester simple et clair, surtout pour le côté client non-littéré.
+
+Les notifications et confirmations doivent être prioritairement vocales pour le client.

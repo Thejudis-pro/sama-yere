@@ -1,0 +1,70 @@
+Prompt Lovable pour Sama Yéere :
+
+Project Name: Sama Yéere
+Type: Mobile and web app interface (responsive)
+Target Users: Senegalese tailors and clients, many non-literate, primarily Wolof-speaking
+Main Goal: Allow tailors to manage customer orders easily, using voice, photo, and video, with automated AI processing for measurements, planning, and communication.
+
+Key Features to Include in the UI:
+
+Home / Dashboard (Tailor view):
+
+Overview of current orders, pending orders, and completed orders.
+
+Color-coded order status (urgent, in progress, completed).
+
+Large, simple icons for voice recording, new order, and calendar.
+
+Calendar view showing upcoming deliveries and available slots.
+
+New Order Flow:
+
+Option 1: Voice input in Wolof → big microphone button, starts recording.
+
+Option 2: Photo/video input for automatic measurements → simple instructions (“stand 2 meters from camera, turn slowly”).
+
+Fields auto-extracted by AI: customer name, outfit type, measurements, fabric, delivery date.
+
+Button to review and adjust extracted information.
+
+Client Confirmation Page:
+
+Show order summary in Wolof (text) and option for AI-generated audio confirmation.
+
+Buttons: “Send via SMS/WhatsApp” and “Play audio confirmation”.
+
+Order List / History:
+
+Filter by status (pending, completed, delayed).
+
+Search by client name or order type.
+
+Tap order → detailed view with voice playback and measurements.
+
+Settings / Profile:
+
+Language toggle (Wolof primary, French optional).
+
+Notification preferences (SMS, WhatsApp, in-app).
+
+Payment integration overview (Wave, Orange Money, Free Money).
+
+UI Design Guidelines:
+
+Colors: inspired by Senegalese fabrics (wax/bazin) → warm and bold.
+
+Icons: intuitive, large, with minimal text.
+
+Accessibility: friendly for non-literate users, clear voice prompts, visual cues.
+
+Mobile-first design but also responsive for desktop use.
+
+Additional Notes for Lovable:
+
+Emphasize ease of use for non-literate users.
+
+All labels and prompts should be primarily in Wolof, with optional French translations.
+
+Include AI indicators where the app automatically extracts info or predicts delivery dates.
+
+Design a clean, professional look that builds trust for tailors and clients.
