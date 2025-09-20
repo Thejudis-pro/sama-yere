@@ -6,8 +6,9 @@ import ThemeToggle from "./ThemeToggle";
 import LanguageToggle, { Language } from "./LanguageToggle";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
+import { UserProvider } from "@/contexts/UserContext";
 
-export default function SamaYeereApp() {
+function SamaYeereAppContent() {
   const [selectedRole, setSelectedRole] = useState<UserRole | null>(null);
   const [currentLanguage, setCurrentLanguage] = useState<Language>("wolof");
 
@@ -97,5 +98,13 @@ export default function SamaYeereApp() {
         )}
       </main>
     </div>
+  );
+}
+
+export default function SamaYeereApp() {
+  return (
+    <UserProvider>
+      <SamaYeereAppContent />
+    </UserProvider>
   );
 }

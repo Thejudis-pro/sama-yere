@@ -1,21 +1,16 @@
 import { useState } from "react";
-import { Camera, Mic, Eye, Clock, CheckCircle, Phone } from "lucide-react";
+import { Camera, Mic, Eye, Clock, CheckCircle, Phone, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
+import { useToast } from "@/hooks/use-toast";
 import VoiceInput from "./VoiceInput";
 import { cn } from "@/lib/utils";
+import { useOrders, useVoiceProcessing } from "@/hooks/useApi";
+import { useUser } from "@/contexts/UserContext";
 
-interface ClientOrder {
-  id: string;
-  outfitType: string;
-  status: "pending" | "measuring" | "cutting" | "sewing" | "ready" | "completed";
-  deliveryDate: string;
-  tailorName: string;
-  tailorPhone?: string;
-  progress: number;
-}
+type OrderStatus = "pending" | "measuring" | "cutting" | "sewing" | "ready" | "completed";
 
 interface ClientInterfaceProps {
   onNewOrderVoice?: () => void;
@@ -48,31 +43,54 @@ export default function ClientInterface({
   onViewOrder,
   className
 }: ClientInterfaceProps) {
-  // todo: remove mock functionality
-  const [currentOrders] = useState<ClientOrder[]>([
-    {
-      id: "order-001",
-      outfitType: "Boubou traditionnel",
-      status: "sewing",
-      deliveryDate: new Date(Date.now() + 3 * 86400000).toISOString(),
-      tailorName: "Maître Diop",
-      tailorPhone: "+221 77 123 4567",
-      progress: 75
-    },
-    {
-      id: "order-002", 
-      outfitType: "Robe de soirée",
-      status: "ready",
-      deliveryDate: new Date(Date.now() + 86400000).toISOString(),
-      tailorName: "Maître Faye",
-      tailorPhone: "+221 78 987 6543",
-      progress: 100
-    }
-  ]);
+  const { currentUser } = useUser();
+  const { toast } = useToast();
+  const voiceProcessing = useVoiceProcessing();
+  
+  // Fetch orders for current user
+  const { 
+    data: orders = [], 
+    isLoading: ordersLoading, 
+    error: ordersError 
+  } = useOrders({ 
+    userId: currentUser?.id 
+  });
 
-  const handleVoiceRecording = (audioBlob: Blob) => {
-    console.log('Voice order recorded:', audioBlob.size);
-    onNewOrderVoice?.();
+  const handleVoiceRecording = async (audioBlob: Blob) => {
+    if (!currentUser) {
+      toast({
+        title: "Erreur",
+        description: "Vous devez être connecté pour enregistrer une commande vocale",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    try {
+      console.log('Processing voice order:', audioBlob.size, 'bytes');
+      
+      const result = await voiceProcessing.mutateAsync({
+        audioBlob,
+        userId: currentUser.id,
+        language: currentUser.language as "wolof" | "french" || "wolof"
+      });
+
+      console.log('Voice processing result:', result);
+      
+      toast({
+        title: "Commande vocale traitée",
+        description: "Votre commande a été enregistrée avec succès",
+      });
+      
+      onNewOrderVoice?.();
+    } catch (error) {
+      console.error('Voice processing error:', error);
+      toast({
+        title: "Erreur de traitement",
+        description: "Impossible de traiter votre commande vocale. Veuillez réessayer.",
+        variant: "destructive",
+      });
+    }
   };
 
   const formatDate = (dateString: string) => {
@@ -83,7 +101,7 @@ export default function ClientInterface({
     });
   };
 
-  const getStatusColor = (status: ClientOrder['status']) => {
+  const getStatusColor = (status: string) => {
     switch (status) {
       case 'pending':
         return 'text-status-pending';
@@ -166,12 +184,21 @@ export default function ClientInterface({
       </Card>
 
       {/* Current Orders */}
-      {currentOrders.length > 0 && (
+      {ordersLoading ? (
+        <div className="flex justify-center items-center p-8">
+          <Loader2 className="h-8 w-8 animate-spin" />
+          <span className="ml-2">Chargement de vos commandes...</span>
+        </div>
+      ) : ordersError ? (
+        <div className="text-center p-8 text-destructive">
+          Erreur lors du chargement des commandes
+        </div>
+      ) : orders.length > 0 ? (
         <div className="space-y-4">
           <h2 className="text-xl font-semibold">Mes commandes</h2>
           
-          {currentOrders.map(order => {
-            const StatusIcon = statusIcons[order.status];
+          {orders.map(order => {
+            const StatusIcon = statusIcons[order.status as keyof typeof statusIcons] || Clock;
             
             return (
               <Card 
@@ -185,13 +212,13 @@ export default function ClientInterface({
                     <div className="space-y-1">
                       <h3 className="font-semibold">{order.outfitType}</h3>
                       <p className="text-sm text-muted-foreground">
-                        Tailleur: {order.tailorName}
+                        Client: {order.customerName}
                       </p>
                     </div>
                     
                     <Badge variant="secondary" className="gap-1">
                       <StatusIcon size={14} className={getStatusColor(order.status)} />
-                      {statusLabels[order.status]}
+                      {statusLabels[order.status as keyof typeof statusLabels] || order.status}
                     </Badge>
                   </div>
 
@@ -199,9 +226,9 @@ export default function ClientInterface({
                   <div className="space-y-2 mb-4">
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Progression</span>
-                      <span className="font-medium">{order.progress}%</span>
+                      <span className="font-medium">{order.progress || 0}%</span>
                     </div>
-                    <Progress value={order.progress} className="h-2" />
+                    <Progress value={order.progress || 0} className="h-2" />
                   </div>
 
                   {/* Delivery Date */}
@@ -209,20 +236,20 @@ export default function ClientInterface({
                     <div className="flex items-center gap-2 text-sm">
                       <Clock size={14} className="text-muted-foreground" />
                       <span className="text-muted-foreground">
-                        Livraison prévue: {formatDate(order.deliveryDate)}
+                        Livraison prévue: {formatDate(order.deliveryDate.toISOString())}
                       </span>
                     </div>
 
-                    {order.tailorPhone && (
+                    {order.customerPhone && (
                       <Button
                         size="sm"
                         variant="ghost"
                         onClick={(e) => {
                           e.stopPropagation();
-                          console.log(`Calling tailor: ${order.tailorPhone}`);
+                          console.log(`Calling client: ${order.customerPhone}`);
                         }}
                         className="gap-1"
-                        data-testid={`button-call-tailor-${order.id}`}
+                        data-testid={`button-call-client-${order.id}`}
                       >
                         <Phone size={14} />
                         Appeler
@@ -233,6 +260,12 @@ export default function ClientInterface({
               </Card>
             );
           })}
+        </div>
+      ) : (
+        <div className="text-center p-8 text-muted-foreground">
+          <Eye className="mx-auto h-12 w-12 mb-4 opacity-50" />
+          <p>Aucune commande pour le moment</p>
+          <p className="text-sm">Utilisez les options ci-dessus pour passer votre première commande</p>
         </div>
       )}
 
