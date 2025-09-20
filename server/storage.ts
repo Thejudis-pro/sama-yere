@@ -80,6 +80,9 @@ export class MemStorage implements IStorage {
       id, 
       createdAt: now, 
       updatedAt: now,
+      phone: insertUser.phone || null,
+      email: insertUser.email || null,
+      avatar: insertUser.avatar || null,
       language: insertUser.language || "wolof"
     };
     this.users.set(id, user);
@@ -122,6 +125,11 @@ export class MemStorage implements IStorage {
       id, 
       createdAt: now, 
       updatedAt: now,
+      tailorId: insertOrder.tailorId || null,
+      customerPhone: insertOrder.customerPhone || null,
+      fabric: insertOrder.fabric || null,
+      notes: insertOrder.notes || null,
+      totalAmount: insertOrder.totalAmount || null,
       status: insertOrder.status || "pending",
       priority: insertOrder.priority || "medium",
       progress: insertOrder.progress || 0
@@ -159,7 +167,16 @@ export class MemStorage implements IStorage {
     const measurement: Measurement = { 
       ...insertMeasurement, 
       id, 
-      createdAt: new Date()
+      createdAt: new Date(),
+      chest: insertMeasurement.chest || null,
+      waist: insertMeasurement.waist || null,
+      hips: insertMeasurement.hips || null,
+      length: insertMeasurement.length || null,
+      shoulders: insertMeasurement.shoulders || null,
+      sleeves: insertMeasurement.sleeves || null,
+      neck: insertMeasurement.neck || null,
+      measurements: insertMeasurement.measurements || null,
+      extractionMethod: insertMeasurement.extractionMethod || null
     };
     this.measurements.set(id, measurement);
     return measurement;
@@ -195,6 +212,9 @@ export class MemStorage implements IStorage {
       ...insertRecording, 
       id, 
       createdAt: new Date(),
+      orderId: insertRecording.orderId || null,
+      transcription: insertRecording.transcription || null,
+      extractedData: insertRecording.extractedData || null,
       processed: insertRecording.processed || false
     };
     this.voiceRecordings.set(id, recording);
@@ -227,6 +247,8 @@ export class MemStorage implements IStorage {
       ...insertImage, 
       id, 
       createdAt: new Date(),
+      orderId: insertImage.orderId || null,
+      extractedMeasurements: insertImage.extractedMeasurements || null,
       processed: insertImage.processed || false
     };
     this.images.set(id, image);

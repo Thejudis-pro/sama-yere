@@ -1,15 +1,419 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
+import multer from "multer";
+import { z } from "zod";
 import { storage } from "./storage";
+import { openaiService } from "./services/openai";
+import { fileService } from "./services/fileService";
+import { 
+  insertUserSchema, 
+  insertOrderSchema, 
+  insertVoiceRecordingSchema,
+  insertImageSchema,
+  insertMeasurementSchema
+} from "@shared/schema";
+
+// Configure multer for file uploads
+const upload = multer({ 
+  storage: multer.memoryStorage(),
+  limits: { 
+    fileSize: 10 * 1024 * 1024 // 10MB limit
+  }
+});
+
+// Utility function for error handling
+const asyncHandler = (fn: (req: Request, res: Response, next: any) => Promise<any>) => 
+  (req: Request, res: Response, next: any) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+
+// Validation middleware
+const validate = (schema: z.ZodSchema) => (req: Request, res: Response, next: Function) => {
+  try {
+    schema.parse(req.body);
+    next();
+  } catch (error) {
+    res.status(400).json({ error: "Validation failed", details: error });
+  }
+};
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  // ========== USER ROUTES ==========
+  
+  // Create new user
+  app.post("/api/users", validate(insertUserSchema), asyncHandler(async (req: Request, res: Response) => {
+    const user = await storage.createUser(req.body);
+    res.status(201).json(user);
+  }));
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  // Get user by ID
+  app.get("/api/users/:id", asyncHandler(async (req: Request, res: Response) => {
+    const user = await storage.getUser(req.params.id);
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    res.json(user);
+  }));
+
+  // Update user
+  app.put("/api/users/:id", asyncHandler(async (req: Request, res: Response) => {
+    try {
+      const user = await storage.updateUser(req.params.id, req.body);
+      res.json(user);
+    } catch (error) {
+      res.status(404).json({ error: "User not found" });
+    }
+  }));
+
+  // ========== ORDER ROUTES ==========
+
+  // Get orders by client
+  app.get("/api/orders/client/:clientId", asyncHandler(async (req: Request, res: Response) => {
+    const orders = await storage.getOrdersByClient(req.params.clientId);
+    res.json(orders);
+  }));
+
+  // Get orders by tailor
+  app.get("/api/orders/tailor/:tailorId", asyncHandler(async (req: Request, res: Response) => {
+    const orders = await storage.getOrdersByTailor(req.params.tailorId);
+    res.json(orders);
+  }));
+
+  // Get single order
+  app.get("/api/orders/:id", asyncHandler(async (req: Request, res: Response) => {
+    const order = await storage.getOrder(req.params.id);
+    if (!order) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+    
+    // Get related data
+    const measurements = await storage.getMeasurementsByOrder(req.params.id);
+    const voiceRecordings = await storage.getVoiceRecordingsByOrder(req.params.id);
+    const images = await storage.getImagesByOrder(req.params.id);
+    
+    res.json({
+      ...order,
+      measurements,
+      voiceRecordings,
+      images
+    });
+  }));
+
+  // Create order
+  app.post("/api/orders", validate(insertOrderSchema), asyncHandler(async (req: Request, res: Response) => {
+    const order = await storage.createOrder(req.body);
+    res.status(201).json(order);
+  }));
+
+  // Update order
+  app.put("/api/orders/:id", asyncHandler(async (req: Request, res: Response) => {
+    try {
+      const order = await storage.updateOrder(req.params.id, req.body);
+      res.json(order);
+    } catch (error) {
+      res.status(404).json({ error: "Order not found" });
+    }
+  }));
+
+  // Delete order
+  app.delete("/api/orders/:id", asyncHandler(async (req: Request, res: Response) => {
+    const success = await storage.deleteOrder(req.params.id);
+    if (!success) {
+      return res.status(404).json({ error: "Order not found" });
+    }
+    res.status(204).send();
+  }));
+
+  // ========== VOICE PROCESSING ROUTES ==========
+
+  // Process voice recording
+  app.post("/api/voice/process", upload.single('audio'), asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) {
+      return res.status(400).json({ error: "No audio file provided" });
+    }
+
+    // Validate audio file type
+    const allowedAudioTypes = ['audio/wav', 'audio/mp3', 'audio/m4a', 'audio/mpeg'];
+    if (!allowedAudioTypes.includes(req.file.mimetype)) {
+      return res.status(400).json({ error: "Invalid audio file type. Supported: WAV, MP3, M4A" });
+    }
+
+    const { userId, language = "wolof" } = req.body;
+    
+    if (!userId) {
+      return res.status(400).json({ error: "User ID is required" });
+    }
+
+    try {
+      // Step 1: Transcribe audio
+      const transcription = await openaiService.transcribeAudio(
+        req.file.buffer, 
+        language as "wolof" | "french"
+      );
+      
+      // Step 2: Extract order information
+      const orderInfo = await openaiService.extractOrderFromText(
+        transcription.text, 
+        language as "wolof" | "french"
+      );
+
+      // Step 3: Save audio file to disk and create voice recording
+      const audioUrl = await fileService.saveAudioFile(req.file.buffer, req.file.originalname);
+      const voiceRecording = await storage.createVoiceRecording({
+        userId,
+        audioUrl,
+        transcription: transcription.text,
+        language,
+        extractedData: orderInfo,
+        processed: true
+      });
+
+      res.json({
+        voiceRecording,
+        transcription: transcription.text,
+        extractedData: orderInfo,
+        confidence: orderInfo.confidence
+      });
+    } catch (error) {
+      console.error("Voice processing error:", error);
+      res.status(500).json({ error: "Failed to process voice recording" });
+    }
+  }));
+
+  // Get voice recordings for user
+  app.get("/api/voice/user/:userId", asyncHandler(async (req: Request, res: Response) => {
+    const recordings = await storage.getVoiceRecordingsByUser(req.params.userId);
+    res.json(recordings);
+  }));
+
+  // ========== IMAGE PROCESSING ROUTES ==========
+
+  // Process image for measurements
+  app.post("/api/image/measurements", upload.single('image'), asyncHandler(async (req: Request, res: Response) => {
+    if (!req.file) {
+      return res.status(400).json({ error: "No image file provided" });
+    }
+
+    // Validate image file type
+    const allowedImageTypes = ['image/jpeg', 'image/jpg', 'image/png'];
+    if (!allowedImageTypes.includes(req.file.mimetype)) {
+      return res.status(400).json({ error: "Invalid image file type. Supported: JPEG, PNG" });
+    }
+
+    const { userId, orderId } = req.body;
+    
+    if (!userId) {
+      return res.status(400).json({ error: "User ID is required" });
+    }
+
+    try {
+      // Convert buffer to base64
+      const base64Image = req.file.buffer.toString('base64');
+      
+      // Extract measurements using AI
+      const measurements = await openaiService.extractMeasurementsFromImage(base64Image);
+      
+      // Save image file to disk and create image record
+      const imageUrl = await fileService.saveImageFile(req.file.buffer, req.file.originalname);
+      const imageRecord = await storage.createImage({
+        userId,
+        orderId: orderId || null,
+        imageUrl,
+        imageType: "measurement",
+        extractedMeasurements: measurements,
+        processed: true
+      });
+
+      // If we have an order ID and decent confidence, create measurement record
+      if (orderId && measurements.confidence > 0.5) {
+        const measurementData = {
+          orderId,
+          extractionMethod: "photo",
+          // Convert numbers to strings as expected by database schema
+          chest: measurements.measurements.chest?.toString() || null,
+          waist: measurements.measurements.waist?.toString() || null,
+          hips: measurements.measurements.hips?.toString() || null,
+          length: measurements.measurements.length?.toString() || null,
+          shoulders: measurements.measurements.shoulders?.toString() || null,
+        };
+        await storage.createMeasurement(measurementData);
+      }
+
+      res.json({
+        image: imageRecord,
+        extractedMeasurements: measurements,
+        confidence: measurements.confidence
+      });
+    } catch (error) {
+      console.error("Image processing error:", error);
+      res.status(500).json({ error: "Failed to process image" });
+    }
+  }));
+
+  // ========== MEASUREMENT ROUTES ==========
+
+  // Get measurements for order
+  app.get("/api/measurements/order/:orderId", asyncHandler(async (req: Request, res: Response) => {
+    const measurements = await storage.getMeasurementsByOrder(req.params.orderId);
+    res.json(measurements);
+  }));
+
+  // Create measurement
+  app.post("/api/measurements", validate(insertMeasurementSchema), asyncHandler(async (req: Request, res: Response) => {
+    const measurement = await storage.createMeasurement(req.body);
+    res.status(201).json(measurement);
+  }));
+
+  // Update measurement
+  app.put("/api/measurements/:id", asyncHandler(async (req: Request, res: Response) => {
+    try {
+      const measurement = await storage.updateMeasurement(req.params.id, req.body);
+      res.json(measurement);
+    } catch (error) {
+      res.status(404).json({ error: "Measurement not found" });
+    }
+  }));
+
+  // ========== ORDER CREATION FROM VOICE ==========
+
+  // Create order from voice processing result
+  app.post("/api/orders/from-voice", asyncHandler(async (req: Request, res: Response) => {
+    const { voiceRecordingId, clientId, tailorId } = req.body;
+    
+    if (!voiceRecordingId || !clientId) {
+      return res.status(400).json({ error: "Voice recording ID and client ID are required" });
+    }
+
+    try {
+      // Get voice recording
+      const voiceRecording = await storage.getVoiceRecording(voiceRecordingId);
+      if (!voiceRecording) {
+        return res.status(404).json({ error: "Voice recording not found" });
+      }
+
+      const extractedData = voiceRecording.extractedData as any;
+      if (!extractedData || extractedData.confidence < 0.3) {
+        return res.status(400).json({ error: "Voice recording has insufficient order information" });
+      }
+
+      // Create order from extracted data
+      const orderData = {
+        clientId,
+        tailorId: tailorId || null,
+        customerName: extractedData.customerName || "Nom non spécifié",
+        outfitType: extractedData.outfitType || "Vêtement non spécifié",
+        fabric: extractedData.fabric || null,
+        deliveryDate: extractedData.deliveryDate ? new Date(extractedData.deliveryDate) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Default: 1 week
+        notes: extractedData.notes || null,
+        status: "pending"
+      };
+
+      const order = await storage.createOrder(orderData);
+
+      // Create measurements if available
+      if (extractedData.measurements) {
+        const measurementData = {
+          orderId: order.id,
+          extractionMethod: "voice",
+          // Convert numbers to strings as expected by database schema
+          chest: extractedData.measurements.chest?.toString() || null,
+          waist: extractedData.measurements.waist?.toString() || null,
+          hips: extractedData.measurements.hips?.toString() || null,
+          length: extractedData.measurements.length?.toString() || null,
+          shoulders: extractedData.measurements.shoulders?.toString() || null,
+          sleeves: extractedData.measurements.sleeves?.toString() || null,
+          neck: extractedData.measurements.neck?.toString() || null,
+        };
+        await storage.createMeasurement(measurementData);
+      }
+
+      // Update voice recording with order ID
+      await storage.updateVoiceRecording(voiceRecordingId, {
+        orderId: order.id
+      });
+
+      res.status(201).json(order);
+    } catch (error) {
+      console.error("Error creating order from voice:", error);
+      res.status(500).json({ error: "Failed to create order from voice" });
+    }
+  }));
+
+  // ========== MESSAGING ROUTES ==========
+
+  // Generate message for order
+  app.post("/api/messages/generate", asyncHandler(async (req: Request, res: Response) => {
+    const { orderId, messageType, language = "wolof" } = req.body;
+    
+    if (!orderId || !messageType) {
+      return res.status(400).json({ error: "Order ID and message type are required" });
+    }
+
+    try {
+      const order = await storage.getOrder(orderId);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+
+      const message = await openaiService.generateOrderMessage(
+        order,
+        messageType,
+        language
+      );
+
+      res.json({ message });
+    } catch (error) {
+      console.error("Message generation error:", error);
+      res.status(500).json({ error: "Failed to generate message" });
+    }
+  }));
+
+  // Translate text
+  app.post("/api/translate", asyncHandler(async (req: Request, res: Response) => {
+    const { text, fromLang, toLang } = req.body;
+    
+    if (!text || !fromLang || !toLang) {
+      return res.status(400).json({ error: "Text, fromLang, and toLang are required" });
+    }
+
+    try {
+      const translatedText = await openaiService.translateText(text, fromLang, toLang);
+      res.json({ translatedText });
+    } catch (error) {
+      console.error("Translation error:", error);
+      res.status(500).json({ error: "Failed to translate text" });
+    }
+  }));
+
+  // ========== STATISTICS ROUTES ==========
+
+  // Get tailor dashboard stats
+  app.get("/api/stats/tailor/:tailorId", asyncHandler(async (req: Request, res: Response) => {
+    const orders = await storage.getOrdersByTailor(req.params.tailorId);
+    
+    const stats = {
+      totalOrders: orders.length,
+      urgentOrders: orders.filter(o => o.status === "urgent").length,
+      inProgress: orders.filter(o => o.status === "inProgress" || o.status === "sewing" || o.status === "cutting").length,
+      completed: orders.filter(o => o.status === "completed").length,
+      pending: orders.filter(o => o.status === "pending").length,
+      recentOrders: orders
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 5)
+    };
+    
+    res.json(stats);
+  }));
+
+  // Global error handler
+  app.use((error: any, req: Request, res: Response, next: Function) => {
+    console.error("API Error:", error);
+    res.status(500).json({ 
+      error: "Internal server error", 
+      message: process.env.NODE_ENV === "development" ? error.message : undefined 
+    });
+  });
 
   const httpServer = createServer(app);
-
   return httpServer;
 }
