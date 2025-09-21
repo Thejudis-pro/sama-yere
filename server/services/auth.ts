@@ -5,6 +5,19 @@ import type { User, InsertUser } from '@shared/schema';
 const JWT_SECRET = process.env.SESSION_SECRET || 'sama-yeere-default-secret';
 const OTP_EXPIRY_MINUTES = 5;
 
+// Initialize Twilio client
+let twilioClient: any = null;
+const initTwilio = async () => {
+  if (!twilioClient) {
+    const twilio = await import('twilio');
+    twilioClient = twilio.default(
+      process.env.TWILIO_ACCOUNT_SID,
+      process.env.TWILIO_AUTH_TOKEN
+    );
+  }
+  return twilioClient;
+};
+
 export interface AuthTokenPayload {
   userId: string;
   phone: string;
@@ -17,12 +30,16 @@ export class AuthService {
     return Math.floor(100000 + Math.random() * 900000).toString();
   }
 
-  // Send OTP via SMS (mock implementation for now)
+  // Send OTP via SMS using Twilio
   async sendOtp(phone: string): Promise<{ success: boolean; message: string }> {
+    // Clean phone number format and ensure it starts with +221 for Senegal
+    const digitsOnly = phone.replace(/\D/g, '');
+    // For storing in DB, use just digits without country code prefix
+    const cleanPhone = digitsOnly.startsWith('221') ? digitsOnly.substring(3) : digitsOnly;
+    // For Twilio, always use full international format
+    const formattedPhone = digitsOnly.startsWith('221') ? `+${digitsOnly}` : `+221${digitsOnly}`;
+    
     try {
-      // Clean phone number format
-      const cleanPhone = phone.replace(/\D/g, '');
-      
       // Generate OTP code
       const code = this.generateOtpCode();
       const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
@@ -34,18 +51,45 @@ export class AuthService {
         expiresAt
       });
 
-      // TODO: Integrate with actual SMS service (Twilio/Firebase)
-      console.log(`OTP Code for ${cleanPhone}: ${code}`);
+      // Send SMS via Twilio
+      const client = await initTwilio();
+      
+      // Use either phone number or messaging service SID
+      const messageOptions: any = {
+        body: `Votre code de vérification Sama Yéere est: ${code}. Ce code expire dans ${OTP_EXPIRY_MINUTES} minutes.`,
+        to: formattedPhone
+      };
+      
+      if (process.env.TWILIO_PHONE_NUMBER) {
+        messageOptions.from = process.env.TWILIO_PHONE_NUMBER;
+      } else if (process.env.TWILIO_SERVICE_SID) {
+        messageOptions.messagingServiceSid = process.env.TWILIO_SERVICE_SID;
+      } else {
+        throw new Error('No Twilio phone number or service SID configured');
+      }
+      
+      const message = await client.messages.create(messageOptions);
+      console.log(`SMS sent successfully to ${formattedPhone}, SID: ${message.sid}`);
       
       return {
         success: true,
-        message: `Code de vérification envoyé au ${cleanPhone}`
+        message: `Code de vérification envoyé au ${formattedPhone}`
       };
     } catch (error) {
-      console.error('Error sending OTP:', error);
+      console.error('Error sending OTP via Twilio:', error);
+      // Fallback: Log the OTP code that was already stored - we need to get it from the database
+      try {
+        const otpRecord = await storage.getOtpByPhone(cleanPhone);
+        if (otpRecord) {
+          console.log(`FALLBACK - OTP Code for ${cleanPhone}: ${otpRecord.code} (stored in database)`);
+        }
+      } catch (dbError) {
+        console.error('Could not retrieve OTP for fallback logging:', dbError);
+      }
+      
       return {
         success: false,
-        message: 'Erreur lors de l\'envoi du code de vérification'
+        message: 'Erreur lors de l\'envoi du SMS. Veuillez réessayer.'
       };
     }
   }

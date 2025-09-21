@@ -184,21 +184,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ========== ORDER ROUTES ==========
 
-  // Get all orders with optional filtering
-  app.get("/api/orders", asyncHandler(async (req: Request, res: Response) => {
+  // Get all orders with optional filtering (authenticated users only)
+  app.get("/api/orders", authenticateToken, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const { userId, status } = req.query;
+    const currentUser = req.user!;
     
     let orders: any[] = [];
     
     if (userId) {
+      // Only allow users to see their own orders unless they're a tailor
+      if (userId !== currentUser.userId && currentUser.role !== 'tailor') {
+        return res.status(403).json({ error: "Accès non autorisé" });
+      }
       // Get orders by client or tailor
       const clientOrders = await storage.getOrdersByClient(userId as string);
       const tailorOrders = await storage.getOrdersByTailor(userId as string);
       orders = [...clientOrders, ...tailorOrders];
     } else {
-      // For now, return empty array as we don't have a getAll method
-      // TODO: Add getAllOrders method to storage
-      orders = [];
+      // Only tailors can see all orders
+      if (currentUser.role !== 'tailor') {
+        return res.status(403).json({ error: "Accès réservé aux tailleurs" });
+      }
+      orders = await storage.getAllOrders();
     }
     
     // Filter by status if provided
@@ -221,11 +228,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json(orders);
   }));
 
-  // Get users endpoint
-  app.get("/api/users", asyncHandler(async (req: Request, res: Response) => {
-    // For now return empty array as we don't have a getAll method
-    // TODO: Add getAllUsers method to storage
-    res.json([]);
+  // Get users endpoint (admin/tailor only)
+  app.get("/api/users", authenticateToken, requireTailor, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const users = await storage.getAllUsers();
+    res.json(users);
   }));
 
   // Get single order
