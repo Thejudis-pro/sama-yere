@@ -17,12 +17,12 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     // For now, create a mock user - in production this would come from authentication
     // TODO: Replace with real authentication
     const mockUser: User = {
-      id: "user-001",
-      name: "Awa Diagne",
-      phone: "+221 77 123 4567",
-      email: "awa.diagne@example.com",
+      id: "d0b67cf9-bef2-48b1-bb87-e8a7c30cc298", // Amadou Fall - our test client
+      name: "Amadou Fall",
+      phone: "+221781234567",
+      email: "amadou@example.com",
       role: "client",
-      language: "wolof",
+      language: "french",
       avatar: null,
       createdAt: new Date(),
       updatedAt: new Date(),

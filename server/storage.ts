@@ -4,9 +4,15 @@ import {
   type Measurement, type InsertMeasurement,
   type VoiceRecording, type InsertVoiceRecording,
   type Image, type InsertImage,
-  type Communication, type InsertCommunication
+  type Communication, type InsertCommunication,
+  users, orders, measurements, voiceRecordings, images, communications
 } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { drizzle } from "drizzle-orm/neon-http";
+import { neon } from "@neondatabase/serverless";
+import { eq } from "drizzle-orm";
+
+const sql = neon(process.env.DATABASE_URL!);
+const db = drizzle(sql);
 
 export interface IStorage {
   // User operations
@@ -46,128 +52,108 @@ export interface IStorage {
   createCommunication(communication: InsertCommunication): Promise<Communication>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-  private orders: Map<string, Order>;
-  private measurements: Map<string, Measurement>;
-  private voiceRecordings: Map<string, VoiceRecording>;
-  private images: Map<string, Image>;
-  private communications: Map<string, Communication>;
+export class DatabaseStorage implements IStorage {
+  constructor() {}
 
-  constructor() {
-    this.users = new Map();
-    this.orders = new Map();
-    this.measurements = new Map();
-    this.voiceRecordings = new Map();
-    this.images = new Map();
-    this.communications = new Map();
+  // Helper method to check if database connection works
+  async testConnection(): Promise<boolean> {
+    try {
+      await db.select().from(users).limit(1);
+      return true;
+    } catch (error) {
+      console.error('Database connection test failed:', error);
+      return false;
+    }
   }
 
   // User operations
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const result = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    return result[0];
   }
 
   async getUserByPhone(phone: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(user => user.phone === phone);
+    const result = await db.select().from(users).where(eq(users.phone, phone)).limit(1);
+    return result[0];
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const now = new Date();
-    const user: User = { 
-      ...insertUser, 
-      id, 
-      createdAt: now, 
-      updatedAt: now,
+    const result = await db.insert(users).values({
+      ...insertUser,
       phone: insertUser.phone || null,
       email: insertUser.email || null,
       avatar: insertUser.avatar || null,
       language: insertUser.language || "wolof"
-    };
-    this.users.set(id, user);
-    return user;
+    }).returning();
+    return result[0];
   }
 
   async updateUser(id: string, updates: Partial<InsertUser>): Promise<User> {
-    const existing = this.users.get(id);
-    if (!existing) {
+    const result = await db.update(users)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+    
+    if (result.length === 0) {
       throw new Error(`User with id ${id} not found`);
     }
-    
-    const updated: User = {
-      ...existing,
-      ...updates,
-      updatedAt: new Date()
-    };
-    this.users.set(id, updated);
-    return updated;
+    return result[0];
   }
 
   // Order operations
   async getOrder(id: string): Promise<Order | undefined> {
-    return this.orders.get(id);
+    const result = await db.select().from(orders).where(eq(orders.id, id)).limit(1);
+    return result[0];
   }
 
   async getOrdersByClient(clientId: string): Promise<Order[]> {
-    return Array.from(this.orders.values()).filter(order => order.clientId === clientId);
+    return await db.select().from(orders).where(eq(orders.clientId, clientId));
   }
 
   async getOrdersByTailor(tailorId: string): Promise<Order[]> {
-    return Array.from(this.orders.values()).filter(order => order.tailorId === tailorId);
+    return await db.select().from(orders).where(eq(orders.tailorId, tailorId));
   }
 
   async createOrder(insertOrder: InsertOrder): Promise<Order> {
-    const id = randomUUID();
-    const now = new Date();
-    const order: Order = { 
-      ...insertOrder, 
-      id, 
-      createdAt: now, 
-      updatedAt: now,
+    const result = await db.insert(orders).values({
+      ...insertOrder,
       tailorId: insertOrder.tailorId || null,
       customerPhone: insertOrder.customerPhone || null,
       fabric: insertOrder.fabric || null,
       notes: insertOrder.notes || null,
       totalAmount: insertOrder.totalAmount || null,
-      status: insertOrder.status || "pending",
+      progress: insertOrder.progress || 0,
       priority: insertOrder.priority || "medium",
-      progress: insertOrder.progress || 0
-    };
-    this.orders.set(id, order);
-    return order;
+      status: insertOrder.status || "pending"
+    }).returning();
+    return result[0];
   }
 
   async updateOrder(id: string, updates: Partial<InsertOrder>): Promise<Order> {
-    const existing = this.orders.get(id);
-    if (!existing) {
+    const result = await db.update(orders)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(orders.id, id))
+      .returning();
+    
+    if (result.length === 0) {
       throw new Error(`Order with id ${id} not found`);
     }
-
-    const updated: Order = {
-      ...existing,
-      ...updates,
-      updatedAt: new Date()
-    };
-    this.orders.set(id, updated);
-    return updated;
+    return result[0];
   }
 
   async deleteOrder(id: string): Promise<boolean> {
-    return this.orders.delete(id);
+    const result = await db.delete(orders).where(eq(orders.id, id)).returning();
+    return result.length > 0;
   }
-
+  
   // Measurement operations
   async getMeasurementsByOrder(orderId: string): Promise<Measurement[]> {
-    return Array.from(this.measurements.values()).filter(m => m.orderId === orderId);
+    return await db.select().from(measurements).where(eq(measurements.orderId, orderId));
   }
 
   async createMeasurement(insertMeasurement: InsertMeasurement): Promise<Measurement> {
-    const id = randomUUID();
-    const measurement: Measurement = { 
-      ...insertMeasurement, 
-      id, 
-      createdAt: new Date(),
+    const result = await db.insert(measurements).values({
+      ...insertMeasurement,
       chest: insertMeasurement.chest || null,
       waist: insertMeasurement.waist || null,
       hips: insertMeasurement.hips || null,
@@ -177,111 +163,104 @@ export class MemStorage implements IStorage {
       neck: insertMeasurement.neck || null,
       measurements: insertMeasurement.measurements || null,
       extractionMethod: insertMeasurement.extractionMethod || null
-    };
-    this.measurements.set(id, measurement);
-    return measurement;
+    }).returning();
+    return result[0];
   }
 
   async updateMeasurement(id: string, updates: Partial<InsertMeasurement>): Promise<Measurement> {
-    const existing = this.measurements.get(id);
-    if (!existing) {
+    const result = await db.update(measurements)
+      .set(updates)
+      .where(eq(measurements.id, id))
+      .returning();
+    
+    if (result.length === 0) {
       throw new Error(`Measurement with id ${id} not found`);
     }
-
-    const updated: Measurement = { ...existing, ...updates };
-    this.measurements.set(id, updated);
-    return updated;
+    return result[0];
   }
 
   // Voice recording operations
   async getVoiceRecording(id: string): Promise<VoiceRecording | undefined> {
-    return this.voiceRecordings.get(id);
+    const result = await db.select().from(voiceRecordings).where(eq(voiceRecordings.id, id)).limit(1);
+    return result[0];
   }
 
   async getVoiceRecordingsByUser(userId: string): Promise<VoiceRecording[]> {
-    return Array.from(this.voiceRecordings.values()).filter(vr => vr.userId === userId);
+    return await db.select().from(voiceRecordings).where(eq(voiceRecordings.userId, userId));
   }
 
   async getVoiceRecordingsByOrder(orderId: string): Promise<VoiceRecording[]> {
-    return Array.from(this.voiceRecordings.values()).filter(vr => vr.orderId === orderId);
+    return await db.select().from(voiceRecordings).where(eq(voiceRecordings.orderId, orderId));
   }
 
   async createVoiceRecording(insertRecording: InsertVoiceRecording): Promise<VoiceRecording> {
-    const id = randomUUID();
-    const recording: VoiceRecording = { 
-      ...insertRecording, 
-      id, 
-      createdAt: new Date(),
+    const result = await db.insert(voiceRecordings).values({
+      ...insertRecording,
       orderId: insertRecording.orderId || null,
       transcription: insertRecording.transcription || null,
       extractedData: insertRecording.extractedData || null,
       processed: insertRecording.processed || false
-    };
-    this.voiceRecordings.set(id, recording);
-    return recording;
+    }).returning();
+    return result[0];
   }
 
   async updateVoiceRecording(id: string, updates: Partial<InsertVoiceRecording>): Promise<VoiceRecording> {
-    const existing = this.voiceRecordings.get(id);
-    if (!existing) {
+    const result = await db.update(voiceRecordings)
+      .set(updates)
+      .where(eq(voiceRecordings.id, id))
+      .returning();
+    
+    if (result.length === 0) {
       throw new Error(`Voice recording with id ${id} not found`);
     }
-
-    const updated: VoiceRecording = { ...existing, ...updates };
-    this.voiceRecordings.set(id, updated);
-    return updated;
+    return result[0];
   }
 
   // Image operations
   async getImage(id: string): Promise<Image | undefined> {
-    return this.images.get(id);
+    const result = await db.select().from(images).where(eq(images.id, id)).limit(1);
+    return result[0];
   }
 
   async getImagesByOrder(orderId: string): Promise<Image[]> {
-    return Array.from(this.images.values()).filter(img => img.orderId === orderId);
+    return await db.select().from(images).where(eq(images.orderId, orderId));
   }
 
   async createImage(insertImage: InsertImage): Promise<Image> {
-    const id = randomUUID();
-    const image: Image = { 
-      ...insertImage, 
-      id, 
-      createdAt: new Date(),
+    const result = await db.insert(images).values({
+      ...insertImage,
       orderId: insertImage.orderId || null,
       extractedMeasurements: insertImage.extractedMeasurements || null,
       processed: insertImage.processed || false
-    };
-    this.images.set(id, image);
-    return image;
+    }).returning();
+    return result[0];
   }
 
   async updateImage(id: string, updates: Partial<InsertImage>): Promise<Image> {
-    const existing = this.images.get(id);
-    if (!existing) {
+    const result = await db.update(images)
+      .set(updates)
+      .where(eq(images.id, id))
+      .returning();
+    
+    if (result.length === 0) {
       throw new Error(`Image with id ${id} not found`);
     }
-
-    const updated: Image = { ...existing, ...updates };
-    this.images.set(id, updated);
-    return updated;
+    return result[0];
   }
 
   // Communication operations
   async getCommunicationsByOrder(orderId: string): Promise<Communication[]> {
-    return Array.from(this.communications.values()).filter(c => c.orderId === orderId);
+    return await db.select().from(communications).where(eq(communications.orderId, orderId));
   }
 
   async createCommunication(insertCommunication: InsertCommunication): Promise<Communication> {
-    const id = randomUUID();
-    const communication: Communication = { 
-      ...insertCommunication, 
-      id, 
-      sentAt: new Date(),
-      status: insertCommunication.status || "sent"
-    };
-    this.communications.set(id, communication);
-    return communication;
+    const result = await db.insert(communications).values({
+      ...insertCommunication,
+      status: insertCommunication.status || null
+    }).returning();
+    return result[0];
   }
 }
 
-export const storage = new MemStorage();
+// Export a singleton instance
+export const storage = new DatabaseStorage();

@@ -7,8 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import VoiceInput from "./VoiceInput";
 import { cn } from "@/lib/utils";
-import { useOrders, useVoiceProcessing } from "@/hooks/useApi";
+import { useOrders, useVoiceProcessing, useCreateOrderFromVoice } from "@/hooks/useApi";
 import { useUser } from "@/contexts/UserContext";
+import { queryClient } from "@/lib/queryClient";
 
 type OrderStatus = "pending" | "measuring" | "cutting" | "sewing" | "ready" | "completed";
 
@@ -46,6 +47,7 @@ export default function ClientInterface({
   const { currentUser } = useUser();
   const { toast } = useToast();
   const voiceProcessing = useVoiceProcessing();
+  const createOrderFromVoice = useCreateOrderFromVoice();
   
   // Fetch orders for current user
   const { 
@@ -77,10 +79,35 @@ export default function ClientInterface({
 
       console.log('Voice processing result:', result);
       
-      toast({
-        title: "Commande vocale traitée",
-        description: "Votre commande a été enregistrée avec succès",
-      });
+      // If the voice processing extracted order data, try to create the order
+      if (result.extractedData && result.extractedData.isOrderRequest) {
+        try {
+          const orderResult = await createOrderFromVoice.mutateAsync({
+            voiceRecordingId: result.id,
+            tailorId: '667a797d-0148-42ae-8c0b-1ec426956650' // Fatou Diop - our test tailor
+          });
+          
+          toast({
+            title: "Commande créée avec succès!",
+            description: `Type: ${orderResult.outfitType}, Livraison: ${new Date(orderResult.deliveryDate).toLocaleDateString()}`
+          });
+          
+          // Refresh orders list
+          queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+        } catch (orderError) {
+          console.error('Order creation error:', orderError);
+          toast({
+            title: "Enregistrement traité",
+            description: "Votre message a été enregistré mais la commande n'a pas pu être créée automatiquement",
+            variant: "destructive"
+          });
+        }
+      } else {
+        toast({
+          title: "Commande vocale traitée",
+          description: result.transcription || "Votre message a été enregistré avec succès",
+        });
+      }
       
       onNewOrderVoice?.();
     } catch (error) {

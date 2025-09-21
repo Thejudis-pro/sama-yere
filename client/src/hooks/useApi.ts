@@ -77,6 +77,23 @@ export function useUpdateOrder() {
   });
 }
 
+export function useCreateOrderFromVoice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ voiceRecordingId, tailorId }: { voiceRecordingId: string; tailorId: string }) => {
+      const response = await apiRequest("POST", "/api/orders/from-voice", {
+        voiceRecordingId,
+        tailorId
+      });
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/voice/recordings"] });
+    },
+  });
+}
+
 // ===== VOICE PROCESSING HOOKS =====
 export function useVoiceProcessing() {
   const queryClient = useQueryClient();
