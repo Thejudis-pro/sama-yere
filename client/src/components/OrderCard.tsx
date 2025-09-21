@@ -8,10 +8,10 @@ import { cn } from "@/lib/utils";
 export interface Order {
   id: string;
   customerName: string;
-  customerPhone?: string;
+  customerPhone?: string | null;
   customerAvatar?: string;
   outfitType: string;
-  status: "urgent" | "inProgress" | "completed" | "pending";
+  status: "urgent" | "inProgress" | "completed" | "pending" | "measuring" | "cutting" | "sewing" | "ready";
   deliveryDate: string;
   measurements?: {
     chest?: number;
@@ -19,8 +19,16 @@ export interface Order {
     hips?: number;
     length?: number;
   };
-  fabric?: string;
+  fabric?: string | null;
   priority?: "high" | "medium" | "low";
+  // Additional fields from database
+  clientId?: string;
+  tailorId?: string | null;
+  notes?: string | null;
+  totalAmount?: string | null;
+  progress?: number | null;
+  createdAt?: Date;
+  updatedAt?: Date;
 }
 
 interface OrderCardProps {
@@ -41,6 +49,26 @@ const statusConfig = {
     label: "En cours",
     color: "bg-status-inProgress text-status-inProgress", 
     bgColor: "bg-status-inProgress/10"
+  },
+  measuring: {
+    label: "Prise de mesures",
+    color: "bg-status-inProgress text-status-inProgress", 
+    bgColor: "bg-status-inProgress/10"
+  },
+  cutting: {
+    label: "Découpe",
+    color: "bg-status-inProgress text-status-inProgress", 
+    bgColor: "bg-status-inProgress/10"
+  },
+  sewing: {
+    label: "Couture",
+    color: "bg-status-inProgress text-status-inProgress", 
+    bgColor: "bg-status-inProgress/10"
+  },
+  ready: {
+    label: "Prêt",
+    color: "bg-status-completed text-status-completed",
+    bgColor: "bg-status-completed/10"
   },
   completed: {
     label: "Terminé",

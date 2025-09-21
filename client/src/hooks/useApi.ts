@@ -43,6 +43,13 @@ export function useOrders(params?: { userId?: string; status?: string }) {
   });
 }
 
+export function useOrdersByTailor(tailorId: string) {
+  return useQuery<Order[]>({
+    queryKey: ["/api/orders/tailor", tailorId],
+    enabled: !!tailorId,
+  });
+}
+
 export function useOrder(id: string) {
   return useQuery<Order>({
     queryKey: ["/api/orders", id],

@@ -8,6 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import OrderCard, { Order } from "./OrderCard";
 import VoiceInput from "./VoiceInput";
 import { cn } from "@/lib/utils";
+import { useOrdersByTailor, useUpdateOrder } from "@/hooks/useApi";
+import { useUser } from "@/contexts/UserContext";
+import { useToast } from "@/hooks/use-toast";
 
 interface TailorDashboardProps {
   onNewOrder?: () => void;
@@ -24,8 +27,21 @@ export default function TailorDashboard({
 }: TailorDashboardProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedTab, setSelectedTab] = useState("all");
+  const { currentUser } = useUser();
+  const { toast } = useToast();
+  const updateOrder = useUpdateOrder();
 
-  // todo: remove mock functionality
+  // Create mock tailor user for testing - in production this would come from auth
+  const tailorId = "667a797d-0148-42ae-8c0b-1ec426956650"; // Fatou Diop - our test tailor
+  
+  // Fetch orders assigned to this tailor
+  const { 
+    data: orders = [], 
+    isLoading, 
+    error 
+  } = useOrdersByTailor(tailorId);
+
+  // todo: remove mock functionality when API supports tailor queries
   const mockOrders: Order[] = [
     {
       id: "order-001",
@@ -75,20 +91,49 @@ export default function TailorDashboard({
     }
   ];
 
+  // Use real orders data with fallback to mock orders for demonstration
+  // Type cast database orders to match frontend Order interface
+  const typedOrders: Order[] = orders.map(order => ({
+    ...order,
+    customerPhone: order.customerPhone || undefined,
+    fabric: order.fabric || undefined,
+    deliveryDate: order.deliveryDate.toString(),
+    status: (order.status as Order['status']) || 'pending'
+  }));
+  
+  const displayOrders = typedOrders.length > 0 ? typedOrders : mockOrders;
+  
   const stats = {
-    totalOrders: mockOrders.length,
-    urgentOrders: mockOrders.filter(o => o.status === "urgent").length,
-    inProgress: mockOrders.filter(o => o.status === "inProgress").length,
-    completed: mockOrders.filter(o => o.status === "completed").length
+    totalOrders: displayOrders.length,
+    urgentOrders: displayOrders.filter(o => o.status === "urgent").length,
+    inProgress: displayOrders.filter(o => o.status === "inProgress" || o.status === "measuring" || o.status === "cutting" || o.status === "sewing").length,
+    completed: displayOrders.filter(o => o.status === "completed" || o.status === "ready").length
   };
 
-  const filteredOrders = mockOrders.filter(order => {
+  const filteredOrders = displayOrders.filter(order => {
     const matchesSearch = order.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
                          order.outfitType.toLowerCase().includes(searchTerm.toLowerCase());
     
     if (selectedTab === "all") return matchesSearch;
     return matchesSearch && order.status === selectedTab;
   });
+
+  const handleStatusUpdate = async (orderId: string, newStatus: string) => {
+    try {
+      await updateOrder.mutateAsync({ id: orderId, status: newStatus });
+      toast({
+        title: "Statut mis à jour",
+        description: `La commande a été mise à jour: ${newStatus}`,
+      });
+    } catch (error) {
+      console.error('Status update error:', error);
+      toast({
+        title: "Erreur",
+        description: "Impossible de mettre à jour le statut de la commande",
+        variant: "destructive",
+      });
+    }
+  };
 
   const handleVoiceRecording = (audioBlob: Blob) => {
     console.log('Voice note recorded for dashboard:', audioBlob.size);
