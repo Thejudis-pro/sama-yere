@@ -7,6 +7,8 @@ import { openaiService } from "./services/openai";
 import { fileService } from "./services/fileService";
 import { authService } from "./services/auth";
 import { authenticateToken, requireTailor, requireClient, optionalAuth, type AuthenticatedRequest } from "./middleware/auth";
+import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
+import { ObjectPermission } from "./objectAcl";
 import { 
   insertUserSchema, 
   insertOrderSchema, 
@@ -557,6 +559,143 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({ error: "Failed to translate text" });
     }
   }));
+
+  // ========== OBJECT STORAGE ROUTES ==========
+
+  // Serve private objects with authentication and ACL check
+  app.get("/objects/:objectPath(*)", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.id;
+    console.log(`[OBJECT ACCESS] User ${userId} requesting access to ${req.path}`);
+    const objectStorageService = new ObjectStorageService();
+    try {
+      const objectFile = await objectStorageService.getObjectEntityFile(req.path);
+      console.log(`[OBJECT ACCESS] Object file found: ${objectFile.name}`);
+      
+      const canAccess = await objectStorageService.canAccessObjectEntity({
+        objectFile,
+        userId: userId,
+        requestedPermission: ObjectPermission.READ,
+      });
+      console.log(`[OBJECT ACCESS] Access check result: ${canAccess} for user ${userId}`);
+      
+      if (!canAccess) {
+        console.log(`[OBJECT ACCESS] Access denied for user ${userId} to ${req.path}`);
+        return res.sendStatus(401);
+      }
+      console.log(`[OBJECT ACCESS] Serving object to user ${userId}`);
+      objectStorageService.downloadObject(objectFile, res);
+    } catch (error) {
+      console.error("Error checking object access:", error);
+      if (error instanceof ObjectNotFoundError) {
+        return res.sendStatus(404);
+      }
+      return res.sendStatus(500);
+    }
+  });
+
+  // Get upload URL for object entity
+  app.post("/api/objects/upload", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+    const objectStorageService = new ObjectStorageService();
+    try {
+      const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+      res.json({ uploadURL });
+    } catch (error) {
+      console.error("Error getting upload URL:", error);
+      res.status(500).json({ error: "Failed to get upload URL" });
+    }
+  });
+
+  // Serve public objects (assets)
+  app.get("/public-objects/:filePath(*)", async (req: Request, res: Response) => {
+    const filePath = req.params.filePath;
+    const objectStorageService = new ObjectStorageService();
+    try {
+      const file = await objectStorageService.searchPublicObject(filePath);
+      if (!file) {
+        return res.status(404).json({ error: "File not found" });
+      }
+      objectStorageService.downloadObject(file, res);
+    } catch (error) {
+      console.error("Error searching for public object:", error);
+      return res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  // Create voice recording with object storage
+  app.post("/api/voice-recordings", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { audioUrl, fileName, fileSize, mimeType, language, orderId } = req.body;
+      const userId = req.user!.id;
+
+      if (!audioUrl || !language) {
+        return res.status(400).json({ error: "audioUrl and language are required" });
+      }
+
+      // Set ACL policy for the uploaded audio file
+      const objectStorageService = new ObjectStorageService();
+      const normalizedPath = await objectStorageService.trySetObjectEntityAclPolicy(audioUrl, {
+        owner: userId,
+        visibility: "private", // Voice recordings are private
+      });
+
+      // Create voice recording record
+      const voiceRecording = await storage.createVoiceRecording({
+        userId,
+        orderId,
+        audioUrl: normalizedPath,
+        fileName,
+        fileSize,
+        mimeType,
+        language,
+        processed: false
+      });
+
+      res.status(201).json(voiceRecording);
+    } catch (error) {
+      console.error("Error creating voice recording:", error);
+      res.status(500).json({ error: "Failed to create voice recording" });
+    }
+  });
+
+  // Create image with object storage
+  app.post("/api/images", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { imageUrl, fileName, fileSize, mimeType, imageType, orderId } = req.body;
+      const userId = req.user!.id;
+      console.log(`[IMAGE UPLOAD] User ${userId} uploading image: ${imageUrl}`);
+
+      if (!imageUrl || !imageType) {
+        return res.status(400).json({ error: "imageUrl and imageType are required" });
+      }
+
+      // Set ACL policy for the uploaded image file
+      const objectStorageService = new ObjectStorageService();
+      console.log(`[IMAGE UPLOAD] Setting ACL policy for user ${userId}, imageUrl: ${imageUrl}`);
+      const normalizedPath = await objectStorageService.trySetObjectEntityAclPolicy(imageUrl, {
+        owner: userId,
+        visibility: "private", // Images are private
+      });
+      console.log(`[IMAGE UPLOAD] ACL policy set, normalized path: ${normalizedPath}`);
+
+      // Create image record
+      const image = await storage.createImage({
+        userId,
+        orderId,
+        imageUrl: normalizedPath,
+        fileName,
+        fileSize,
+        mimeType,
+        imageType,
+        processed: false
+      });
+
+      console.log(`[IMAGE UPLOAD] Image record created with ID: ${image.id}`);
+      res.status(201).json(image);
+    } catch (error) {
+      console.error("Error creating image:", error);
+      res.status(500).json({ error: "Failed to create image" });
+    }
+  });
 
   // ========== STATISTICS ROUTES ==========
 

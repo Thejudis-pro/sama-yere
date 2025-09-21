@@ -7,6 +7,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import OrderCard, { Order } from "./OrderCard";
 import VoiceInput from "./VoiceInput";
+import { VoiceRecorder } from "./VoiceRecorder";
+import { PhotoUploader } from "./PhotoUploader";
 import { cn } from "@/lib/utils";
 import { useOrdersByTailor, useUpdateOrder } from "@/hooks/useApi";
 import { useUser } from "@/contexts/UserContext";
@@ -242,7 +244,7 @@ export default function TailorDashboard({
 
       {/* Orders Tabs */}
       <Tabs value={selectedTab} onValueChange={setSelectedTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-5">
+        <TabsList className="grid w-full grid-cols-6">
           <TabsTrigger value="all" data-testid="tab-all-orders">
             Tous
             <Badge variant="secondary" className="ml-2">
@@ -267,36 +269,87 @@ export default function TailorDashboard({
           <TabsTrigger value="completed" data-testid="tab-completed-orders">
             Terminé
           </TabsTrigger>
+          <TabsTrigger value="media" data-testid="tab-media-uploads">
+            Fichiers
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value={selectedTab} className="mt-6">
-          <div className="grid gap-4">
-            {filteredOrders.length > 0 ? (
-              filteredOrders.map(order => (
-                <OrderCard
-                  key={order.id}
-                  order={order}
-                  onViewDetails={onViewOrder}
-                  onCallCustomer={(phone) => console.log(`Calling: ${phone}`)}
-                />
-              ))
-            ) : (
-              <Card>
-                <CardContent className="flex flex-col items-center justify-center py-12">
-                  <div className="text-muted-foreground text-center">
-                    <Users size={48} className="mx-auto mb-4" />
-                    <h3 className="text-lg font-semibold mb-2">Aucune commande trouvée</h3>
-                    <p className="text-sm">
-                      {searchTerm 
-                        ? "Essayez de modifier votre recherche"
-                        : "Commencez par ajouter votre première commande"
-                      }
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+          {selectedTab === "media" ? (
+            <div className="grid gap-6 md:grid-cols-2">
+              <VoiceRecorder 
+                language="wolof"
+                onRecordingComplete={(recording) => {
+                  console.log("Voice recording saved:", recording);
+                  toast({
+                    title: "Succès",
+                    description: "Enregistrement vocal sauvegardé"
+                  });
+                }}
+              />
+              <PhotoUploader 
+                imageType="measurement"
+                title="Photo de mesure"
+                onPhotoUploaded={(image) => {
+                  console.log("Photo uploaded:", image);
+                  toast({
+                    title: "Succès", 
+                    description: "Photo de mesure téléchargée"
+                  });
+                }}
+              />
+              <PhotoUploader 
+                imageType="fabric"
+                title="Photo de tissu"
+                onPhotoUploaded={(image) => {
+                  console.log("Fabric photo uploaded:", image);
+                  toast({
+                    title: "Succès",
+                    description: "Photo de tissu téléchargée"
+                  });
+                }}
+              />
+              <PhotoUploader 
+                imageType="reference"
+                title="Photo de référence"
+                onPhotoUploaded={(image) => {
+                  console.log("Reference photo uploaded:", image);
+                  toast({
+                    title: "Succès",
+                    description: "Photo de référence téléchargée"
+                  });
+                }}
+              />
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              {filteredOrders.length > 0 ? (
+                filteredOrders.map(order => (
+                  <OrderCard
+                    key={order.id}
+                    order={order}
+                    onViewDetails={onViewOrder}
+                    onCallCustomer={(phone) => console.log(`Calling: ${phone}`)}
+                  />
+                ))
+              ) : (
+                <Card>
+                  <CardContent className="flex flex-col items-center justify-center py-12">
+                    <div className="text-muted-foreground text-center">
+                      <Users size={48} className="mx-auto mb-4" />
+                      <h3 className="text-lg font-semibold mb-2">Aucune commande trouvée</h3>
+                      <p className="text-sm">
+                        {searchTerm 
+                          ? "Essayez de modifier votre recherche"
+                          : "Commencez par ajouter votre première commande"
+                        }
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
     </div>

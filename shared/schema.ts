@@ -56,7 +56,10 @@ export const voiceRecordings = pgTable("voice_recordings", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: varchar("user_id").notNull().references(() => users.id),
   orderId: varchar("order_id").references(() => orders.id),
-  audioUrl: text("audio_url").notNull(),
+  audioUrl: text("audio_url").notNull(), // Object storage path
+  fileName: text("file_name"), // Original filename
+  fileSize: integer("file_size"), // File size in bytes
+  mimeType: text("mime_type"), // MIME type (audio/wav, audio/mp3, etc.)
   transcription: text("transcription"),
   language: text("language").notNull(), // 'wolof' | 'french'
   extractedData: jsonb("extracted_data"), // Parsed order info from AI
@@ -69,7 +72,10 @@ export const images = pgTable("images", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   orderId: varchar("order_id").references(() => orders.id),
   userId: varchar("user_id").notNull().references(() => users.id),
-  imageUrl: text("image_url").notNull(),
+  imageUrl: text("image_url").notNull(), // Object storage path
+  fileName: text("file_name"), // Original filename
+  fileSize: integer("file_size"), // File size in bytes
+  mimeType: text("mime_type"), // MIME type (image/jpeg, image/png, etc.)
   imageType: text("image_type").notNull(), // 'measurement' | 'fabric' | 'reference'
   extractedMeasurements: jsonb("extracted_measurements"), // AI-extracted measurements
   processed: boolean("processed").default(false),
