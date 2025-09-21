@@ -5,13 +5,19 @@ import { z } from "zod";
 import { storage } from "./storage";
 import { openaiService } from "./services/openai";
 import { fileService } from "./services/fileService";
+import { authService } from "./services/auth";
+import { authenticateToken, requireTailor, requireClient, optionalAuth, type AuthenticatedRequest } from "./middleware/auth";
 import { 
   insertUserSchema, 
   insertOrderSchema, 
   insertVoiceRecordingSchema,
   insertImageSchema,
-  insertMeasurementSchema
+  insertMeasurementSchema,
+  insertOnboardingProfileSchema
 } from "@shared/schema";
+
+// Create a validation schema for onboarding that excludes userId (since it's added by the server)
+const onboardingRequestSchema = insertOnboardingProfileSchema.omit({ userId: true });
 
 // Configure multer for file uploads
 const upload = multer({ 
@@ -38,6 +44,114 @@ const validate = (schema: z.ZodSchema) => (req: Request, res: Response, next: Fu
 };
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // ========== AUTHENTICATION ROUTES ==========
+  
+  // Send OTP for phone verification
+  app.post("/api/auth/send-otp", asyncHandler(async (req: Request, res: Response) => {
+    const { phone, role } = req.body;
+    
+    if (!phone || !role || !['client', 'tailor'].includes(role)) {
+      return res.status(400).json({ 
+        error: "Numéro de téléphone et rôle requis (client ou tailor)" 
+      });
+    }
+
+    const result = await authService.sendOtp(phone);
+    
+    if (result.success) {
+      res.json({ message: result.message });
+    } else {
+      res.status(500).json({ error: result.message });
+    }
+  }));
+
+  // Verify OTP and login/register
+  app.post("/api/auth/verify-otp", asyncHandler(async (req: Request, res: Response) => {
+    const { phone, code, role } = req.body;
+    
+    if (!phone || !code || !role || !['client', 'tailor'].includes(role)) {
+      return res.status(400).json({ 
+        error: "Numéro de téléphone, code et rôle requis" 
+      });
+    }
+
+    const result = await authService.verifyOtpAndLogin(phone, code, role);
+    
+    if (result.success) {
+      res.json({
+        user: result.user,
+        token: result.token,
+        message: result.message
+      });
+    } else {
+      res.status(400).json({ error: result.message });
+    }
+  }));
+
+  // Verify current token (for session validation)
+  app.get("/api/auth/verify", authenticateToken, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      valid: true,
+      user: req.user?.userData,
+      role: req.user?.role
+    });
+  }));
+
+  // Logout (delete session)
+  app.post("/api/auth/logout", authenticateToken, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const authHeader = req.headers.authorization;
+    const token = authHeader && authHeader.split(' ')[1];
+    
+    if (token) {
+      await authService.logout(token);
+    }
+    
+    res.json({ message: "Déconnexion réussie" });
+  }));
+
+  // ========== ONBOARDING ROUTES ==========
+  
+  // Get onboarding profile
+  app.get("/api/onboarding/profile", authenticateToken, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.id;
+    const profile = await storage.getOnboardingProfile(userId);
+    res.json(profile || null);
+  }));
+
+  // Create/update onboarding profile
+  app.post("/api/onboarding/profile", authenticateToken, validate(onboardingRequestSchema), asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.id;
+    const existingProfile = await storage.getOnboardingProfile(userId);
+    
+    if (existingProfile) {
+      const updatedProfile = await storage.updateOnboardingProfile(userId, req.body);
+      res.json(updatedProfile);
+    } else {
+      const profile = await storage.createOnboardingProfile({
+        userId,
+        ...req.body
+      });
+      res.json(profile);
+    }
+  }));
+
+  // Skip onboarding
+  app.post("/api/onboarding/skip", authenticateToken, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.id;
+    const existingProfile = await storage.getOnboardingProfile(userId);
+    
+    if (existingProfile) {
+      await storage.updateOnboardingProfile(userId, { skippedOnboarding: true });
+    } else {
+      await storage.createOnboardingProfile({
+        userId,
+        skippedOnboarding: true
+      });
+    }
+    
+    res.json({ message: "Onboarding ignoré" });
+  }));
+
   // ========== USER ROUTES ==========
   
   // Create new user

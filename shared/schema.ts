@@ -88,6 +88,39 @@ export const communications = pgTable("communications", {
   sentAt: timestamp("sent_at").default(sql`now()`).notNull(),
 });
 
+// OTP table - for phone authentication
+export const otps = pgTable("otps", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  phone: text("phone").notNull(),
+  code: text("code").notNull(),
+  verified: boolean("verified").default(false),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").default(sql`now()`).notNull(),
+});
+
+// User sessions table - for JWT session management
+export const userSessions = pgTable("user_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  token: text("token").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  lastUsed: timestamp("last_used").default(sql`now()`).notNull(),
+  createdAt: timestamp("created_at").default(sql`now()`).notNull(),
+});
+
+// Onboarding profiles table - for user onboarding data
+export const onboardingProfiles = pgTable("onboarding_profiles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  workshopName: text("workshop_name"), // For tailors
+  workshopLocation: text("workshop_location"), // For tailors
+  firstName: text("first_name"), // For clients
+  completedOnboarding: boolean("completed_onboarding").default(false),
+  skippedOnboarding: boolean("skipped_onboarding").default(false),
+  createdAt: timestamp("created_at").default(sql`now()`).notNull(),
+  updatedAt: timestamp("updated_at").default(sql`now()`).notNull(),
+});
+
 // Insert schemas
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
@@ -121,6 +154,23 @@ export const insertCommunicationSchema = createInsertSchema(communications).omit
   sentAt: true,
 });
 
+export const insertOtpSchema = createInsertSchema(otps).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertUserSessionSchema = createInsertSchema(userSessions).omit({
+  id: true,
+  createdAt: true,
+  lastUsed: true,
+});
+
+export const insertOnboardingProfileSchema = createInsertSchema(onboardingProfiles).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
 // Types
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
@@ -139,3 +189,12 @@ export type InsertImage = z.infer<typeof insertImageSchema>;
 
 export type Communication = typeof communications.$inferSelect;
 export type InsertCommunication = z.infer<typeof insertCommunicationSchema>;
+
+export type Otp = typeof otps.$inferSelect;
+export type InsertOtp = z.infer<typeof insertOtpSchema>;
+
+export type UserSession = typeof userSessions.$inferSelect;
+export type InsertUserSession = z.infer<typeof insertUserSessionSchema>;
+
+export type OnboardingProfile = typeof onboardingProfiles.$inferSelect;
+export type InsertOnboardingProfile = z.infer<typeof insertOnboardingProfileSchema>;

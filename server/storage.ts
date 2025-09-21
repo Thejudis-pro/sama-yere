@@ -5,14 +5,18 @@ import {
   type VoiceRecording, type InsertVoiceRecording,
   type Image, type InsertImage,
   type Communication, type InsertCommunication,
-  users, orders, measurements, voiceRecordings, images, communications
+  type Otp, type InsertOtp,
+  type UserSession, type InsertUserSession,
+  type OnboardingProfile, type InsertOnboardingProfile,
+  users, orders, measurements, voiceRecordings, images, communications,
+  otps, userSessions, onboardingProfiles
 } from "@shared/schema";
 import { drizzle } from "drizzle-orm/neon-http";
 import { neon } from "@neondatabase/serverless";
-import { eq } from "drizzle-orm";
+import { eq, and, sql, lt } from "drizzle-orm";
 
-const sql = neon(process.env.DATABASE_URL!);
-const db = drizzle(sql);
+const neonSql = neon(process.env.DATABASE_URL!);
+const db = drizzle(neonSql);
 
 export interface IStorage {
   // User operations
@@ -50,6 +54,23 @@ export interface IStorage {
   // Communication operations
   getCommunicationsByOrder(orderId: string): Promise<Communication[]>;
   createCommunication(communication: InsertCommunication): Promise<Communication>;
+
+  // OTP operations
+  createOtp(otp: InsertOtp): Promise<Otp>;
+  getOtpByPhone(phone: string): Promise<Otp | undefined>;
+  verifyOtp(phone: string, code: string): Promise<Otp | undefined>;
+  deleteExpiredOtps(): Promise<number>;
+
+  // User session operations
+  createUserSession(session: InsertUserSession): Promise<UserSession>;
+  getUserSession(token: string): Promise<UserSession | undefined>;
+  deleteUserSession(token: string): Promise<boolean>;
+  deleteExpiredSessions(): Promise<number>;
+
+  // Onboarding operations
+  getOnboardingProfile(userId: string): Promise<OnboardingProfile | undefined>;
+  createOnboardingProfile(profile: InsertOnboardingProfile): Promise<OnboardingProfile>;
+  updateOnboardingProfile(userId: string, updates: Partial<InsertOnboardingProfile>): Promise<OnboardingProfile>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -258,6 +279,109 @@ export class DatabaseStorage implements IStorage {
       ...insertCommunication,
       status: insertCommunication.status || null
     }).returning();
+    return result[0];
+  }
+
+  // OTP operations
+  async createOtp(insertOtp: InsertOtp): Promise<Otp> {
+    const result = await db.insert(otps).values({
+      ...insertOtp,
+      verified: insertOtp.verified || false
+    }).returning();
+    return result[0];
+  }
+
+  async getOtpByPhone(phone: string): Promise<Otp | undefined> {
+    const result = await db.select().from(otps)
+      .where(eq(otps.phone, phone))
+      .orderBy(otps.createdAt)
+      .limit(1);
+    return result[0];
+  }
+
+  async verifyOtp(phone: string, code: string): Promise<Otp | undefined> {
+    const now = new Date();
+    const result = await db.select().from(otps)
+      .where(and(
+        eq(otps.phone, phone),
+        eq(otps.code, code),
+        eq(otps.verified, false)
+      ));
+    
+    const validOtp = result.find((otp: Otp) => new Date(otp.expiresAt) > now);
+    
+    if (validOtp) {
+      await db.update(otps)
+        .set({ verified: true })
+        .where(eq(otps.id, validOtp.id));
+      return { ...validOtp, verified: true };
+    }
+    
+    return undefined;
+  }
+
+  async deleteExpiredOtps(): Promise<number> {
+    const now = new Date();
+    const result = await db.delete(otps)
+      .where(lt(otps.expiresAt, now))
+      .returning();
+    return result.length;
+  }
+
+  // User session operations
+  async createUserSession(insertSession: InsertUserSession): Promise<UserSession> {
+    const result = await db.insert(userSessions).values(insertSession).returning();
+    return result[0];
+  }
+
+  async getUserSession(token: string): Promise<UserSession | undefined> {
+    const result = await db.select().from(userSessions)
+      .where(eq(userSessions.token, token))
+      .limit(1);
+    return result[0];
+  }
+
+  async deleteUserSession(token: string): Promise<boolean> {
+    const result = await db.delete(userSessions)
+      .where(eq(userSessions.token, token))
+      .returning();
+    return result.length > 0;
+  }
+
+  async deleteExpiredSessions(): Promise<number> {
+    const now = new Date();
+    const result = await db.delete(userSessions)
+      .where(lt(userSessions.expiresAt, now))
+      .returning();
+    return result.length;
+  }
+
+  // Onboarding operations
+  async getOnboardingProfile(userId: string): Promise<OnboardingProfile | undefined> {
+    const result = await db.select().from(onboardingProfiles)
+      .where(eq(onboardingProfiles.userId, userId))
+      .limit(1);
+    return result[0];
+  }
+
+  async createOnboardingProfile(insertProfile: InsertOnboardingProfile): Promise<OnboardingProfile> {
+    const result = await db.insert(onboardingProfiles).values({
+      ...insertProfile,
+      completedOnboarding: insertProfile.completedOnboarding || false,
+      skippedOnboarding: insertProfile.skippedOnboarding || false
+    }).returning();
+    return result[0];
+  }
+
+  async updateOnboardingProfile(userId: string, updates: Partial<InsertOnboardingProfile>): Promise<OnboardingProfile> {
+    const result = await db.update(onboardingProfiles)
+      .set(updates)
+      .where(eq(onboardingProfiles.userId, userId))
+      .returning();
+    
+    if (result.length === 0) {
+      throw new Error(`Onboarding profile for user ${userId} not found`);
+    }
     return result[0];
   }
 }
