@@ -9,6 +9,7 @@ import { authService } from "./services/auth";
 import { authenticateToken, requireTailor, requireClient, optionalAuth, type AuthenticatedRequest } from "./middleware/auth";
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
 import { ObjectPermission } from "./objectAcl";
+import { jobQueue, JobType } from "./services";
 import { 
   insertUserSchema, 
   insertOrderSchema, 
@@ -691,7 +692,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       console.log(`[VOICE RECORDING] ACL policy set, normalized path: ${normalizedPath}`);
 
-      // Create voice recording record
+      // Create voice recording record (initially unprocessed)
       const voiceRecording = await storage.createVoiceRecording({
         userId,
         orderId,
@@ -703,8 +704,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
         processed: false
       });
 
-      console.log(`[VOICE RECORDING] Voice recording created with ID: ${voiceRecording.id}`);
-      res.status(201).json(voiceRecording);
+      // Queue AI processing job
+      const job = jobQueue.addJob(
+        JobType.VOICE_TRANSCRIPTION,
+        {
+          voiceRecordingId: voiceRecording.id,
+          objectPath: normalizedPath,
+          language,
+          orderId
+        },
+        userId
+      );
+
+      console.log(`[VOICE RECORDING] Voice recording created with ID: ${voiceRecording.id}, AI job queued: ${job.id}`);
+      res.status(201).json({
+        voiceRecording,
+        jobId: job.id,
+        status: 'queued'
+      });
     } catch (error) {
       console.error("Error creating voice recording:", error);
       res.status(500).json({ error: "Failed to create voice recording" });
@@ -741,7 +758,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       console.log(`[IMAGE UPLOAD] ACL policy set, normalized path: ${normalizedPath}`);
 
-      // Create image record
+      // Create image record (initially unprocessed)
       const image = await storage.createImage({
         userId,
         orderId,
@@ -753,12 +770,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
         processed: false
       });
 
-      console.log(`[IMAGE UPLOAD] Image record created with ID: ${image.id}`);
-      res.status(201).json(image);
+      // Queue AI processing job for measurement extraction
+      const job = jobQueue.addJob(
+        JobType.IMAGE_MEASUREMENT_EXTRACTION,
+        {
+          imageId: image.id,
+          objectPath: normalizedPath,
+          orderId
+        },
+        userId
+      );
+
+      console.log(`[IMAGE UPLOAD] Image record created with ID: ${image.id}, AI job queued: ${job.id}`);
+      res.status(201).json({
+        image,
+        jobId: job.id,
+        status: 'queued'
+      });
     } catch (error) {
       console.error("Error creating image:", error);
       res.status(500).json({ error: "Failed to create image" });
     }
+  });
+
+  // ========== JOB QUEUE ROUTES ==========
+
+  // Get job status
+  app.get("/api/jobs/:jobId", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+    const { jobId } = req.params;
+    const userId = req.user!.id;
+    
+    const job = jobQueue.getJob(jobId);
+    if (!job) {
+      return res.status(404).json({ error: "Job not found" });
+    }
+    
+    // Only allow users to see their own jobs
+    if (job.userId !== userId) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+    
+    res.json(job);
+  });
+
+  // Get all jobs for current user
+  app.get("/api/jobs", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.id;
+    const jobs = jobQueue.getUserJobs(userId);
+    res.json({ jobs });
   });
 
   // ========== STATISTICS ROUTES ==========

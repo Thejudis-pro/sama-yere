@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Mic, MicOff, Upload, Loader2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { AIProcessingStatus } from "./AIProcessingStatus";
 
 interface VoiceRecorderProps {
   orderId?: string;
@@ -19,6 +20,7 @@ export function VoiceRecorder({
   const [isRecording, setIsRecording] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingJobId, setProcessingJobId] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const { toast } = useToast();
 
@@ -89,15 +91,16 @@ export function VoiceRecorder({
         language,
         orderId
       });
-      const voiceRecording = await recordResponse.json();
+      const recordResult = await recordResponse.json();
+
+      // Show AI processing status
+      setProcessingJobId(recordResult.jobId);
+      setAudioBlob(null);
 
       toast({
         title: "Succès",
-        description: "Enregistrement vocal sauvegardé"
+        description: "Enregistrement vocal sauvegardé et traitement IA démarré"
       });
-
-      onRecordingComplete?.(voiceRecording);
-      setAudioBlob(null);
     } catch (error) {
       console.error('Error saving voice recording:', error);
       toast({
@@ -189,6 +192,21 @@ export function VoiceRecorder({
               Enregistrement en cours...
             </p>
           </div>
+        )}
+
+        {/* AI Processing Status */}
+        {processingJobId && (
+          <AIProcessingStatus
+            jobId={processingJobId}
+            jobType="voice_transcription"
+            onComplete={(result) => {
+              onRecordingComplete?.(result);
+              setProcessingJobId(null);
+            }}
+            onError={() => {
+              setProcessingJobId(null);
+            }}
+          />
         )}
       </CardContent>
     </Card>

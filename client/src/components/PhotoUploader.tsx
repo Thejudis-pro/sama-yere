@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Camera, Upload, Loader2, Image as ImageIcon } from "lucide-react";
 import { ObjectUploader } from "./ObjectUploader";
+import { AIProcessingStatus } from "./AIProcessingStatus";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -20,6 +21,8 @@ export function PhotoUploader({
   title = "Télécharger une photo"
 }: PhotoUploaderProps) {
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingJobId, setProcessingJobId] = useState<string | null>(null);
+  const [createdImage, setCreatedImage] = useState<any>(null);
   const { toast } = useToast();
 
   const handleGetUploadParameters = async () => {
@@ -47,14 +50,25 @@ export function PhotoUploader({
           imageType,
           orderId
         });
-        const image = await response.json();
+        const imageResult = await response.json();
 
-        toast({
-          title: "Succès",
-          description: "Photo téléchargée avec succès"
-        });
+        // Store the created image for consistent callbacks
+        setCreatedImage(imageResult.image);
 
-        onPhotoUploaded?.(image);
+        // Show AI processing status if measurements extraction is enabled
+        if (imageType === 'measurement' && imageResult.jobId) {
+          setProcessingJobId(imageResult.jobId);
+          toast({
+            title: "Succès", 
+            description: "Photo téléchargée et analyse des mesures démarrée"
+          });
+        } else {
+          toast({
+            title: "Succès",
+            description: "Photo téléchargée avec succès"
+          });
+          onPhotoUploaded?.(imageResult.image);
+        }
       } catch (error) {
         console.error('Error saving image:', error);
         toast({
@@ -118,6 +132,27 @@ export function PhotoUploader({
           <div className="text-xs text-muted-foreground text-center">
             Taille maximale: 10MB
           </div>
+
+          {/* AI Processing Status for measurement photos */}
+          {processingJobId && imageType === 'measurement' && (
+            <AIProcessingStatus
+              jobId={processingJobId}
+              jobType="image_measurement_extraction"
+              onComplete={(aiResult) => {
+                // Provide consistent callback payload with image and AI result
+                onPhotoUploaded?.({ 
+                  image: createdImage, 
+                  aiResult 
+                });
+                setProcessingJobId(null);
+                setCreatedImage(null);
+              }}
+              onError={() => {
+                setProcessingJobId(null);
+                setCreatedImage(null);
+              }}
+            />
+          )}
         </div>
       </CardContent>
     </Card>
