@@ -154,6 +154,20 @@ export class ObjectStorageService {
     });
   }
 
+  // Gets a presigned download URL for an object entity.
+  async getObjectEntityDownloadURL(objectPath: string, ttlSec: number = 3600): Promise<string> {
+    const objectFile = await this.getObjectEntityFile(objectPath);
+    const { bucketName, objectName } = parseObjectPath(`/${objectFile.bucket.name}/${objectFile.name}`);
+
+    // Sign URL for GET method with TTL
+    return signObjectURL({
+      bucketName,
+      objectName,
+      method: "GET",
+      ttlSec,
+    });
+  }
+
   // Gets the object entity file from the object path.
   async getObjectEntityFile(objectPath: string): Promise<File> {
     if (!objectPath.startsWith("/objects/")) {

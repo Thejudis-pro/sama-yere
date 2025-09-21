@@ -562,10 +562,50 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ========== OBJECT STORAGE ROUTES ==========
 
-  // Serve private objects with authentication and ACL check
+  // Get presigned download URL for private objects with authentication and ACL check
+  app.get("/api/objects/signed-url", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
+    const userId = req.user!.id;
+    const objectPath = req.query.path as string;
+    
+    if (!objectPath) {
+      return res.status(400).json({ error: "Object path is required" });
+    }
+
+    console.log(`[PRESIGNED URL] User ${userId} requesting presigned URL for ${objectPath}`);
+    const objectStorageService = new ObjectStorageService();
+    
+    try {
+      const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
+      console.log(`[PRESIGNED URL] Object file found: ${objectFile.name}`);
+      
+      const canAccess = await objectStorageService.canAccessObjectEntity({
+        objectFile,
+        userId: userId,
+        requestedPermission: ObjectPermission.READ,
+      });
+      console.log(`[PRESIGNED URL] Access check result: ${canAccess} for user ${userId}`);
+      
+      if (!canAccess) {
+        console.log(`[PRESIGNED URL] Access denied for user ${userId} to ${objectPath}`);
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      const signedUrl = await objectStorageService.getObjectEntityDownloadURL(objectPath, 3600); // 1 hour
+      console.log(`[PRESIGNED URL] Generated presigned URL for user ${userId}`);
+      res.json({ signedUrl });
+    } catch (error) {
+      console.error("Error generating presigned URL:", error);
+      if (error instanceof ObjectNotFoundError) {
+        return res.status(404).json({ error: "Object not found" });
+      }
+      return res.status(500).json({ error: "Failed to generate presigned URL" });
+    }
+  });
+
+  // Legacy: Serve private objects with authentication and ACL check (kept for debugging)
   app.get("/objects/:objectPath(*)", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
     const userId = req.user!.id;
-    console.log(`[OBJECT ACCESS] User ${userId} requesting access to ${req.path}`);
+    console.log(`[OBJECT ACCESS] User ${userId} requesting direct access to ${req.path}`);
     const objectStorageService = new ObjectStorageService();
     try {
       const objectFile = await objectStorageService.getObjectEntityFile(req.path);
@@ -624,19 +664,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Create voice recording with object storage
   app.post("/api/voice-recordings", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { audioUrl, fileName, fileSize, mimeType, language, orderId } = req.body;
       const userId = req.user!.id;
+      
+      // Validate request body using Zod schema
+      const validationResult = insertVoiceRecordingSchema.extend({
+        audioUrl: z.string().min(1, "audioUrl is required"),
+        language: z.enum(["wolof", "french"]),
+      }).safeParse({ ...req.body, userId });
 
-      if (!audioUrl || !language) {
-        return res.status(400).json({ error: "audioUrl and language are required" });
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          error: "Invalid request data",
+          details: validationResult.error.errors
+        });
       }
+
+      const { audioUrl, fileName, fileSize, mimeType, language, orderId } = validationResult.data;
+      console.log(`[VOICE RECORDING] User ${userId} creating voice recording: ${audioUrl}`);
 
       // Set ACL policy for the uploaded audio file
       const objectStorageService = new ObjectStorageService();
+      console.log(`[VOICE RECORDING] Setting ACL policy for user ${userId}, audioUrl: ${audioUrl}`);
       const normalizedPath = await objectStorageService.trySetObjectEntityAclPolicy(audioUrl, {
         owner: userId,
         visibility: "private", // Voice recordings are private
       });
+      console.log(`[VOICE RECORDING] ACL policy set, normalized path: ${normalizedPath}`);
 
       // Create voice recording record
       const voiceRecording = await storage.createVoiceRecording({
@@ -650,6 +703,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         processed: false
       });
 
+      console.log(`[VOICE RECORDING] Voice recording created with ID: ${voiceRecording.id}`);
       res.status(201).json(voiceRecording);
     } catch (error) {
       console.error("Error creating voice recording:", error);
@@ -660,13 +714,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Create image with object storage
   app.post("/api/images", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { imageUrl, fileName, fileSize, mimeType, imageType, orderId } = req.body;
       const userId = req.user!.id;
-      console.log(`[IMAGE UPLOAD] User ${userId} uploading image: ${imageUrl}`);
+      
+      // Validate request body using Zod schema
+      const validationResult = insertImageSchema.extend({
+        imageUrl: z.string().min(1, "imageUrl is required"),
+        imageType: z.enum(["measurement", "reference", "fabric"]),
+      }).safeParse({ ...req.body, userId });
 
-      if (!imageUrl || !imageType) {
-        return res.status(400).json({ error: "imageUrl and imageType are required" });
+      if (!validationResult.success) {
+        return res.status(400).json({ 
+          error: "Invalid request data",
+          details: validationResult.error.errors
+        });
       }
+
+      const { imageUrl, fileName, fileSize, mimeType, imageType, orderId } = validationResult.data;
+      console.log(`[IMAGE UPLOAD] User ${userId} uploading image: ${imageUrl}`);
 
       // Set ACL policy for the uploaded image file
       const objectStorageService = new ObjectStorageService();

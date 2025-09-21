@@ -2,7 +2,6 @@ import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Mic, MicOff, Upload, Loader2 } from "lucide-react";
-import { ObjectUploader } from "./ObjectUploader";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -59,50 +58,55 @@ export function VoiceRecorder({
     }
   };
 
-  const handleGetUploadParameters = async () => {
-    const response = await apiRequest("POST", "/api/objects/upload");
-    const data = await response.json();
-    return {
-      method: "PUT" as const,
-      url: data.uploadURL
-    };
-  };
+  const handleSaveRecording = async () => {
+    if (!audioBlob) return;
+    
+    setIsProcessing(true);
+    try {
+      // Get presigned upload URL
+      const uploadResponse = await apiRequest("POST", "/api/objects/upload");
+      const uploadData = await uploadResponse.json();
+      
+      // Upload audio blob directly to presigned URL
+      const uploadResult = await fetch(uploadData.uploadURL, {
+        method: "PUT",
+        body: audioBlob,
+        headers: {
+          'Content-Type': 'audio/wav',
+        },
+      });
 
-  const handleUploadComplete = async (result: any) => {
-    if (result.successful && result.successful.length > 0) {
-      setIsProcessing(true);
-      try {
-        const uploadedFile = result.successful[0];
-        const uploadURL = uploadedFile.uploadURL;
-        
-        // Create voice recording record
-        const response = await apiRequest("POST", "/api/voice-recordings", {
-          audioUrl: uploadURL,
-          fileName: uploadedFile.name || "voice_recording.wav",
-          fileSize: uploadedFile.size || audioBlob?.size,
-          mimeType: "audio/wav",
-          language,
-          orderId
-        });
-        const voiceRecording = await response.json();
-
-        toast({
-          title: "Succès",
-          description: "Enregistrement vocal sauvegardé"
-        });
-
-        onRecordingComplete?.(voiceRecording);
-        setAudioBlob(null);
-      } catch (error) {
-        console.error('Error saving voice recording:', error);
-        toast({
-          title: "Erreur",
-          description: "Impossible de sauvegarder l'enregistrement",
-          variant: "destructive"
-        });
-      } finally {
-        setIsProcessing(false);
+      if (!uploadResult.ok) {
+        throw new Error(`Upload failed: ${uploadResult.status}`);
       }
+
+      // Create voice recording record
+      const recordResponse = await apiRequest("POST", "/api/voice-recordings", {
+        audioUrl: uploadData.uploadURL,
+        fileName: `voice_recording_${Date.now()}.wav`,
+        fileSize: audioBlob.size,
+        mimeType: "audio/wav",
+        language,
+        orderId
+      });
+      const voiceRecording = await recordResponse.json();
+
+      toast({
+        title: "Succès",
+        description: "Enregistrement vocal sauvegardé"
+      });
+
+      onRecordingComplete?.(voiceRecording);
+      setAudioBlob(null);
+    } catch (error) {
+      console.error('Error saving voice recording:', error);
+      toast({
+        title: "Erreur",
+        description: "Impossible de sauvegarder l'enregistrement",
+        variant: "destructive"
+      });
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -155,12 +159,11 @@ export function VoiceRecorder({
                   Refaire
                 </Button>
                 
-                <ObjectUploader
-                  maxNumberOfFiles={1}
-                  maxFileSize={50 * 1024 * 1024} // 50MB for audio
-                  onGetUploadParameters={handleGetUploadParameters}
-                  onComplete={handleUploadComplete}
-                  buttonClassName="flex-1"
+                <Button
+                  onClick={handleSaveRecording}
+                  disabled={isProcessing}
+                  className="flex-1"
+                  data-testid="button-save-recording"
                 >
                   {isProcessing ? (
                     <>
@@ -173,7 +176,7 @@ export function VoiceRecorder({
                       Sauvegarder
                     </>
                   )}
-                </ObjectUploader>
+                </Button>
               </div>
             </div>
           )}
