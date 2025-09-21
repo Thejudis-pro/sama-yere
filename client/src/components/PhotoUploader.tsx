@@ -26,6 +26,9 @@ export function PhotoUploader({
   const [createdImage, setCreatedImage] = useState<any>(null);
   const { toast } = useToast();
 
+  // Check if any processing is happening (upload or AI)
+  const isAnyProcessing = isProcessing || !!processingJobId;
+
   const handleGetUploadParameters = async () => {
     const response = await apiRequest("POST", "/api/objects/upload");
     const data = await response.json();
@@ -106,6 +109,9 @@ export function PhotoUploader({
         <CardTitle className="flex items-center gap-2">
           <ImageIcon className="w-5 h-5" />
           {title}
+          {processingJobId && (
+            <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+          )}
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -114,25 +120,32 @@ export function PhotoUploader({
             {getImageTypeLabel(imageType)} - Formats acceptés: JPG, PNG, WebP
           </p>
           
-          <ObjectUploader
-            maxNumberOfFiles={1}
-            maxFileSize={10 * 1024 * 1024} // 10MB for images
-            onGetUploadParameters={handleGetUploadParameters}
-            onComplete={handleUploadComplete}
-            buttonClassName="w-full"
-          >
-            {isProcessing ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Téléchargement...
-              </>
-            ) : (
-              <>
-                <Camera className="w-4 h-4 mr-2" />
-                Choisir une photo
-              </>
-            )}
-          </ObjectUploader>
+          {isAnyProcessing ? (
+            <Button disabled className="w-full" data-testid="button-photo-disabled">
+              {isProcessing ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Téléchargement...
+                </>
+              ) : (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Analyse IA en cours...
+                </>
+              )}
+            </Button>
+          ) : (
+            <ObjectUploader
+              maxNumberOfFiles={1}
+              maxFileSize={10 * 1024 * 1024} // 10MB for images
+              onGetUploadParameters={handleGetUploadParameters}
+              onComplete={handleUploadComplete}
+              buttonClassName="w-full"
+            >
+              <Camera className="w-4 h-4 mr-2" />
+              Choisir une photo
+            </ObjectUploader>
+          )}
           
           <div className="text-xs text-muted-foreground text-center">
             Taille maximale: 10MB

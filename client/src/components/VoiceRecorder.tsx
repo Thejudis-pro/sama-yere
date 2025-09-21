@@ -118,12 +118,18 @@ export function VoiceRecorder({
     }
   };
 
+  // Check if any processing is happening (upload or AI)
+  const isAnyProcessing = isProcessing || !!processingJobId;
+
   return (
     <Card className="w-full max-w-md mx-auto">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Mic className="w-5 h-5" />
           Enregistrement vocal
+          {processingJobId && (
+            <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+          )}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -133,6 +139,7 @@ export function VoiceRecorder({
               size="lg"
               variant={isRecording ? "destructive" : "default"}
               onClick={isRecording ? stopRecording : startRecording}
+              disabled={isAnyProcessing}
               className="w-full"
               data-testid={isRecording ? "button-stop-recording" : "button-start-recording"}
             >
@@ -144,7 +151,7 @@ export function VoiceRecorder({
               ) : (
                 <>
                   <Mic className="w-4 h-4 mr-2" />
-                  Commencer l'enregistrement
+                  {isAnyProcessing ? "Traitement en cours..." : "Commencer l'enregistrement"}
                 </>
               )}
             </Button>
@@ -161,6 +168,7 @@ export function VoiceRecorder({
                 <Button
                   variant="outline"
                   onClick={() => setAudioBlob(null)}
+                  disabled={isAnyProcessing}
                   className="flex-1"
                   data-testid="button-discard-recording"
                 >
@@ -169,7 +177,7 @@ export function VoiceRecorder({
                 
                 <Button
                   onClick={handleSaveRecording}
-                  disabled={isProcessing}
+                  disabled={isAnyProcessing}
                   className="flex-1"
                   data-testid="button-save-recording"
                 >
@@ -177,6 +185,11 @@ export function VoiceRecorder({
                     <>
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                       Sauvegarde...
+                    </>
+                  ) : processingJobId ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Analyse IA...
                     </>
                   ) : (
                     <>
