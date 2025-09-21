@@ -236,7 +236,7 @@ export default function ClientInterface({
                     <div className="flex items-center gap-2 text-sm">
                       <Clock size={14} className="text-muted-foreground" />
                       <span className="text-muted-foreground">
-                        Livraison prévue: {formatDate(order.deliveryDate.toISOString())}
+                        Livraison prévue: {formatDate(typeof order.deliveryDate === 'string' ? order.deliveryDate : order.deliveryDate.toISOString())}
                       </span>
                     </div>
 

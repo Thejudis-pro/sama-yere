@@ -38,15 +38,8 @@ export function useCreateUser() {
 
 // ===== ORDER HOOKS =====
 export function useOrders(params?: { userId?: string; status?: string }) {
-  const queryParams = new URLSearchParams();
-  if (params?.userId) queryParams.append("userId", params.userId);
-  if (params?.status) queryParams.append("status", params.status);
-  
-  const queryString = queryParams.toString();
-  const endpoint = queryString ? `/api/orders?${queryString}` : "/api/orders";
-  
   return useQuery<Order[]>({
-    queryKey: ["/api/orders", params],
+    queryKey: ["/api/orders", params || {}],
   });
 }
 
@@ -122,9 +115,8 @@ export function useVoiceProcessing() {
 }
 
 export function useVoiceRecordings(userId?: string) {
-  const endpoint = userId ? `/api/voice/recordings?userId=${userId}` : "/api/voice/recordings";
   return useQuery<VoiceRecording[]>({
-    queryKey: ["/api/voice/recordings", userId],
+    queryKey: ["/api/voice/recordings", { userId }],
     enabled: !!userId,
   });
 }
@@ -169,9 +161,8 @@ export function useImageMeasurements() {
 
 // ===== MEASUREMENTS HOOKS =====
 export function useMeasurements(userId?: string) {
-  const endpoint = userId ? `/api/measurements?userId=${userId}` : "/api/measurements";
   return useQuery<Measurement[]>({
-    queryKey: ["/api/measurements", userId],
+    queryKey: ["/api/measurements", { userId }],
     enabled: !!userId,
   });
 }

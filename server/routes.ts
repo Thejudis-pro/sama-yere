@@ -67,6 +67,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ========== ORDER ROUTES ==========
 
+  // Get all orders with optional filtering
+  app.get("/api/orders", asyncHandler(async (req: Request, res: Response) => {
+    const { userId, status } = req.query;
+    
+    let orders: any[] = [];
+    
+    if (userId) {
+      // Get orders by client or tailor
+      const clientOrders = await storage.getOrdersByClient(userId as string);
+      const tailorOrders = await storage.getOrdersByTailor(userId as string);
+      orders = [...clientOrders, ...tailorOrders];
+    } else {
+      // For now, return empty array as we don't have a getAll method
+      // TODO: Add getAllOrders method to storage
+      orders = [];
+    }
+    
+    // Filter by status if provided
+    if (status) {
+      orders = orders.filter(order => order.status === status);
+    }
+    
+    res.json(orders);
+  }));
+
   // Get orders by client
   app.get("/api/orders/client/:clientId", asyncHandler(async (req: Request, res: Response) => {
     const orders = await storage.getOrdersByClient(req.params.clientId);
@@ -77,6 +102,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/orders/tailor/:tailorId", asyncHandler(async (req: Request, res: Response) => {
     const orders = await storage.getOrdersByTailor(req.params.tailorId);
     res.json(orders);
+  }));
+
+  // Get users endpoint
+  app.get("/api/users", asyncHandler(async (req: Request, res: Response) => {
+    // For now return empty array as we don't have a getAll method
+    // TODO: Add getAllUsers method to storage
+    res.json([]);
   }));
 
   // Get single order
@@ -186,6 +218,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json(recordings);
   }));
 
+  // Get voice recordings with optional filtering
+  app.get("/api/voice/recordings", asyncHandler(async (req: Request, res: Response) => {
+    const { userId } = req.query;
+    
+    if (userId) {
+      const recordings = await storage.getVoiceRecordingsByUser(userId as string);
+      res.json(recordings);
+    } else {
+      // Return empty array as we don't have a getAll method
+      res.json([]);
+    }
+  }));
+
   // ========== IMAGE PROCESSING ROUTES ==========
 
   // Process image for measurements
@@ -251,6 +296,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   }));
 
   // ========== MEASUREMENT ROUTES ==========
+
+  // Get measurements with optional filtering
+  app.get("/api/measurements", asyncHandler(async (req: Request, res: Response) => {
+    const { userId, orderId } = req.query;
+    
+    if (orderId) {
+      const measurements = await storage.getMeasurementsByOrder(orderId as string);
+      res.json(measurements);
+    } else {
+      // For now, return empty array as we don't have a user-based measurement query
+      // TODO: Add getMeasurementsByUser method to storage
+      res.json([]);
+    }
+  }));
 
   // Get measurements for order
   app.get("/api/measurements/order/:orderId", asyncHandler(async (req: Request, res: Response) => {
