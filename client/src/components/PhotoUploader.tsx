@@ -6,11 +6,12 @@ import { ObjectUploader } from "./ObjectUploader";
 import { AIProcessingStatus } from "./AIProcessingStatus";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { PhotoUploadResult } from "@/types/upload";
 
 interface PhotoUploaderProps {
   orderId?: string;
   imageType: "measurement" | "fabric" | "reference";
-  onPhotoUploaded?: (image: any) => void;
+  onPhotoUploaded?: (result: PhotoUploadResult) => void;
   title?: string;
 }
 
@@ -67,7 +68,11 @@ export function PhotoUploader({
             title: "Succès",
             description: "Photo téléchargée avec succès"
           });
-          onPhotoUploaded?.(imageResult.image);
+          // Provide consistent callback payload with image and null AI result
+          onPhotoUploaded?.({
+            image: imageResult.image,
+            aiResult: null
+          });
         }
       } catch (error) {
         console.error('Error saving image:', error);
@@ -140,9 +145,9 @@ export function PhotoUploader({
               jobType="image_measurement_extraction"
               onComplete={(aiResult) => {
                 // Provide consistent callback payload with image and AI result
-                onPhotoUploaded?.({ 
-                  image: createdImage, 
-                  aiResult 
+                onPhotoUploaded?.({
+                  image: createdImage,
+                  aiResult
                 });
                 setProcessingJobId(null);
                 setCreatedImage(null);

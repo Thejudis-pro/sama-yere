@@ -5,11 +5,12 @@ import { Mic, MicOff, Upload, Loader2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AIProcessingStatus } from "./AIProcessingStatus";
+import { VoiceRecordingResult } from "@/types/upload";
 
 interface VoiceRecorderProps {
   orderId?: string;
   language?: "wolof" | "french";
-  onRecordingComplete?: (recording: any) => void;
+  onRecordingComplete?: (result: VoiceRecordingResult) => void;
 }
 
 export function VoiceRecorder({ 
@@ -21,6 +22,7 @@ export function VoiceRecorder({
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingJobId, setProcessingJobId] = useState<string | null>(null);
+  const [createdRecording, setCreatedRecording] = useState<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const { toast } = useToast();
 
@@ -92,6 +94,9 @@ export function VoiceRecorder({
         orderId
       });
       const recordResult = await recordResponse.json();
+
+      // Store the created recording for consistent callbacks
+      setCreatedRecording(recordResult.recording);
 
       // Show AI processing status
       setProcessingJobId(recordResult.jobId);
@@ -199,12 +204,18 @@ export function VoiceRecorder({
           <AIProcessingStatus
             jobId={processingJobId}
             jobType="voice_transcription"
-            onComplete={(result) => {
-              onRecordingComplete?.(result);
+            onComplete={(aiResult) => {
+              // Provide consistent callback payload with recording and AI result
+              onRecordingComplete?.({
+                recording: createdRecording,
+                aiResult
+              });
               setProcessingJobId(null);
+              setCreatedRecording(null);
             }}
             onError={() => {
               setProcessingJobId(null);
+              setCreatedRecording(null);
             }}
           />
         )}
